@@ -8,6 +8,7 @@
 - **网站**：`docs/` 纯静态站点（原生 HTML/CSS/JS），本地双击 `docs/index.html` 即可打开，也可用 GitHub Pages 在线访问（`docs/.nojekyll` 用来关闭 Jekyll，保证 `AI_PROTOCOL.md` 按原文访问）
 - **AI 协作**：所有 AI 先读根目录的 `AI_PROTOCOL.md`（含版本号自检规则）
 - **电子书**：`*.pdf` 和 `课件/` 留在本机不进 Git，网站书库在本地打开时可点开 PDF，在线显示「仅本机」
+- **手机 App**：安卓 WebView 外壳 APK 在 `docs/download/knowledge-base.apk`（网站页脚可下载），源码与打包脚本在 `android/`（见 `android/README.md`）
 
 ## 日常命令
 
@@ -17,6 +18,9 @@ pwsh -NoProfile -File tools/build.ps1
 
 # 校验图片 / ID / 文件是否存在
 pwsh -NoProfile -File tools/check.ps1
+
+# 重新打安卓 APK（详见 android/README.md）
+pwsh -NoProfile -File android/build-apk.ps1
 ```
 
 ## 目录一览
@@ -29,6 +33,8 @@ pwsh -NoProfile -File tools/check.ps1
 | `docs/assets/questions/` | 题目截图 |
 | `docs/vendor/` | MathJax、marked 本地副本（离线可用） |
 | `tools/` | `build.ps1` 构建、`check.ps1` 校验 |
+| `android/` | 安卓 App（WebView 外壳）源码与 `build-apk.ps1` 打包脚本 |
+| `docs/download/` | 安卓 APK 下载 |
 | `AI_PROTOCOL.md` | AI 协作协议（唯一规范） |
 | `使用说明.md` | 给人看的操作说明 |
 

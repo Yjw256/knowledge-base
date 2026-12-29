@@ -5,6 +5,12 @@
 # 根目录原始截图（已复制到 docs/assets/questions/）
 /*.png
 
+# APK 构建中间产物与签名文件（APK 成品放 docs/download/ 会提交）
+android/build/
+android/dist/
+*.jks
+*.keystore
+
 # 杂项
 .DS_Store
 Thumbs.db
