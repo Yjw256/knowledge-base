@@ -2,9 +2,9 @@
 <#
   tools/build.ps1
   作用：
-    1) 扫描 content/**/*.md（Markdown + frontmatter）→ 生成 site/data/entries.js
-    2) 扫描本机全部 PDF（不进 Git）→ 生成 site/data/books.js（电子书库目录）
-    3) 复制 AI_PROTOCOL.md 到 site/，并生成 site/data/ai.js（版本号 + 全文）
+    1) 扫描 content/**/*.md（Markdown + frontmatter）→ 生成 docs/data/entries.js
+    2) 扫描本机全部 PDF（不进 Git）→ 生成 docs/data/books.js（电子书库目录）
+    3) 复制 AI_PROTOCOL.md 到 docs/，并生成 docs/data/ai.js（版本号 + 全文）
   用法：pwsh -NoProfile -File tools/build.ps1
 #>
 [CmdletBinding()]
@@ -13,7 +13,7 @@ param()
 $ErrorActionPreference = 'Stop'
 
 $Root       = Split-Path -Parent $PSScriptRoot
-$SiteDir    = Join-Path $Root 'site'
+$SiteDir    = Join-Path $Root 'docs'
 $ContentDir = Join-Path $Root 'content'
 $DataDir    = Join-Path $SiteDir 'data'
 $Utf8NoBom  = [System.Text.UTF8Encoding]::new($false)
@@ -140,7 +140,7 @@ $entries = @($entries | Sort-Object @{ Expression = { $_.date }; Descending = $t
 $entriesJson = ConvertTo-Json -InputObject @($entries) -Depth 8 -Compress
 $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 Write-Utf8 (Join-Path $DataDir 'entries.js') ("// 自动生成于 $stamp，请勿手改。改 content/ 后运行 tools/build.ps1`nwindow.DB_ENTRIES = $entriesJson;`n")
-Write-Host "      条目 $($entries.Count) 条 → site/data/entries.js"
+Write-Host "      条目 $($entries.Count) 条 → docs/data/entries.js"
 
 # ---------------------------------------------------------------- 电子书库
 Write-Host '[2/3] 扫描本机 PDF ...'
@@ -179,7 +179,7 @@ foreach ($pdf in $pdfs) {
 $books = @($books | Sort-Object @{ Expression = { [array]::IndexOf($GroupOrder, $_.group) } }, @{ Expression = { $_.title }; Descending = $false })
 $booksJson = ConvertTo-Json -InputObject @($books) -Depth 6 -Compress
 Write-Utf8 (Join-Path $DataDir 'books.js') ("// 自动生成于 $stamp，请勿手改。新增 PDF 后运行 tools/build.ps1`nwindow.DB_BOOKS = $booksJson;`n")
-Write-Host "      电子书 $($books.Count) 本 → site/data/books.js"
+Write-Host "      电子书 $($books.Count) 本 → docs/data/books.js"
 
 # ---------------------------------------------------------------- AI 协议
 Write-Host '[3/3] 同步 AI_PROTOCOL.md ...'
@@ -192,7 +192,7 @@ Copy-Item -LiteralPath $protoPath -Destination (Join-Path $SiteDir 'AI_PROTOCOL.
 $aiObj = [ordered]@{ version = [int]$pv; updated = $pu; text = $protoRaw }
 $aiJson = ConvertTo-Json -InputObject $aiObj -Depth 5 -Compress
 Write-Utf8 (Join-Path $DataDir 'ai.js') ("// 自动生成于 $stamp，请勿手改。来自仓库根 AI_PROTOCOL.md`nwindow.DB_AI = $aiJson;`n")
-Write-Host "      协议版本 v$pv（$pu）→ site/AI_PROTOCOL.md + site/data/ai.js"
+Write-Host "      协议版本 v$pv（$pu）→ docs/AI_PROTOCOL.md + docs/data/ai.js"
 
 # ---------------------------------------------------------------- 结果
 Write-Host ''

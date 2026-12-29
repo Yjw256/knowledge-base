@@ -2,7 +2,7 @@
 *.pdf
 课件/
 
-# 根目录原始截图（已复制到 site/assets/questions/）
+# 根目录原始截图（已复制到 docs/assets/questions/）
 /*.png
 
 # 杂项

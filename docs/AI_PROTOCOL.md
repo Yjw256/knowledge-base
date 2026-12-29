@@ -31,7 +31,7 @@ protocol_updated: 2026-12-29
 │  ├─ 大学课程/<课程名>/
 │  ├─ 实验与项目/<项目或类别>/
 │  └─ 通用笔记/
-├─ site/                        # 网站本体（GitHub Pages 发布目录）
+├─ docs/                        # 网站本体（GitHub Pages 发布目录）
 │  ├─ index.html  css/  js/
 │  ├─ data/*.js                 # 构建产物（entries.js / books.js / ai.js），禁止手改
 │  ├─ assets/questions/         # 题目截图等图片
@@ -84,7 +84,7 @@ status: 未掌握
 | `tags` | 数组，英文逗号分隔：`[反函数, 单调性]` |
 | `source` | 来源：课件名、书名页码、实验、对话……没有写 `""` |
 | `date` | 录入日期 `YYYY-MM-DD` |
-| `images` | 图片数组，路径相对 `site/`：`[assets/questions/xxx.png]`；没有写 `[]` |
+| `images` | 图片数组，路径相对 `docs/`：`[assets/questions/xxx.png]`；没有写 `[]` |
 | `status` | 未掌握 / 复习中 / 已掌握。新录入默认 `未掌握` |
 
 ### 2.3 正文模板
@@ -119,7 +119,7 @@ status: 未掌握
 
 - 行内公式：`$a^2+b^2=c^2$`；独立公式：`$$ \lim_{x\to 0}\frac{\sin x}{x}=1 $$`
 - 不要用 `\(...\)` / `\[...\]`，会被 Markdown 转义吃掉反斜杠
-- 截图先放到 `site/assets/questions/`，文件名用条目 id 作前缀：`<id>-1.png`、`<id>-2.png`
+- 截图先放到 `docs/assets/questions/`，文件名用条目 id 作前缀：`<id>-1.png`、`<id>-2.png`
 - 不要在 md 里写绝对路径或 C/D 盘路径
 
 ## 3. 回答风格（用户偏好，AI 必须遵守）
@@ -134,17 +134,17 @@ status: 未掌握
 ## 4. 标准工作流程（新增/更新条目）
 
 1. 读本文件并做版本号自检（见 §0）
-2. 在 `content/` 下新建或找到对应的 `.md`；用户截图存到 `site/assets/questions/` 并在 `images` 引用
+2. 在 `content/` 下新建或找到对应的 `.md`；用户截图存到 `docs/assets/questions/` 并在 `images` 引用
 3. 运行构建：`pwsh -NoProfile -File tools/build.ps1`（没有 pwsh 就用 `powershell -File tools/build.ps1`）
 4. 运行校验：`pwsh -NoProfile -File tools/check.ps1`，有错先修
-5. 能操作 git 时：`git add content site/assets` → `git commit -m "add: <学科>-<短标题>"` → `git push`
+5. 能操作 git 时：`git add content docs/assets` → `git commit -m "add: <学科>-<短标题>"` → `git push`
 
 ## 5. 红线
 
 - 不改、不删、不移动 `*.pdf` 和 `课件/` 文件夹里的任何文件
-- 不手改 `site/data/*.js`（构建产物）；不把 PDF 提交进仓库
+- 不手改 `docs/data/*.js`（构建产物）；不把 PDF 提交进仓库
 - 一次只改自己的条目文件，不覆盖别人写的内容
-- 不改 `site/` 里的代码，除非用户明确要求改网站
+- 不改 `docs/` 里的代码，除非用户明确要求改网站
 - 不把 API key、密码、个人隐私写进仓库
 - 修改本协议必须：`protocol_version` +1、更新 `protocol_updated`、文末加变更记录
 

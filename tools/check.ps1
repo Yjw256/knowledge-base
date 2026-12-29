@@ -10,7 +10,7 @@
 param()
 
 $Root    = Split-Path -Parent $PSScriptRoot
-$SiteDir = Join-Path $Root 'site'
+$SiteDir = Join-Path $Root 'docs'
 $Errors  = [System.Collections.Generic.List[string]]::new()
 $checkCount = 0
 
@@ -27,7 +27,7 @@ $core = @(
 foreach ($rel in $core) {
     $p = Join-Path $SiteDir $rel
     $checkCount++
-    if (-not (Test-Path -LiteralPath $p)) { Add-Err "缺少网站文件：site\$rel" }
+    if (-not (Test-Path -LiteralPath $p)) { Add-Err "缺少网站文件：docs\$rel" }
 }
 if (-not (Test-Path -LiteralPath (Join-Path $Root 'AI_PROTOCOL.md'))) { Add-Err '缺少仓库根 AI_PROTOCOL.md' }
 

@@ -3,7 +3,7 @@
 一个本地优先、可上 GitHub、可装到手机上的个人学习知识库。
 
 - **内容**：`content/` 下一条目一个 Markdown 文件（题目 / 知识卡 / 笔记 / 实验记录 / 项目）
-- **网站**：`site/` 纯静态站点（原生 HTML/CSS/JS），本地双击 `site/index.html` 即可打开，也可用 GitHub Pages 在线访问
+- **网站**：`docs/` 纯静态站点（原生 HTML/CSS/JS），本地双击 `docs/index.html` 即可打开，也可用 GitHub Pages 在线访问
 - **AI 协作**：所有 AI 先读根目录的 `AI_PROTOCOL.md`（含版本号自检规则）
 - **电子书**：`*.pdf` 和 `课件/` 留在本机不进 Git，网站书库在本地打开时可点开 PDF，在线显示「仅本机」
 
@@ -22,10 +22,10 @@ pwsh -NoProfile -File tools/check.ps1
 | 路径 | 作用 |
 | --- | --- |
 | `content/` | 知识条目（.md），一条目一文件 |
-| `site/` | 网站本体（GitHub Pages 发布目录） |
-| `site/data/` | 构建产物（自动生成，不要手改） |
-| `site/assets/questions/` | 题目截图 |
-| `site/vendor/` | MathJax、marked 本地副本（离线可用） |
+| `docs/` | 网站本体（GitHub Pages 发布目录） |
+| `docs/data/` | 构建产物（自动生成，不要手改） |
+| `docs/assets/questions/` | 题目截图 |
+| `docs/vendor/` | MathJax、marked 本地副本（离线可用） |
 | `tools/` | `build.ps1` 构建、`check.ps1` 校验 |
 | `AI_PROTOCOL.md` | AI 协作协议（唯一规范） |
 | `使用说明.md` | 给人看的操作说明 |
