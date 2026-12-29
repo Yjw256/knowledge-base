@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>我的知识库</title>
+  <meta name="description" content="个人学习知识库：题目、知识卡、笔记、实验记录、电子书库" />
+  <meta name="theme-color" content="#0f766e" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script>
+    window.MathJax = {
+      tex: {
+        inlineMath: [['$', '$'], ['\\(', '\\)']],
+        displayMath: [['$$', '$$'], ['\\[', '\\]']]
+      },
+      svg: { fontCache: 'global' },
+      options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+    };
+  </script>
+  <script defer src="vendor/mathjax/tex-svg.js"></script>
+  <script defer src="vendor/marked/marked.min.js"></script>
+  <script src="data/entries.js"></script>
+  <script src="data/books.js"></script>
+  <script src="data/ai.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="#/">
+        <span class="brand-mark">知</span>
+        <span class="brand-text">
+          <span class="brand-name">我的知识库</span>
+          <span class="brand-sub">个人学习 · 多端同步</span>
+        </span>
+      </a>
+      <nav class="nav" aria-label="主导航">
+        <a href="#/" data-nav="/"><span class="ico">🏠</span>首页</a>
+        <a href="#/entries" data-nav="/entries"><span class="ico">📚</span>全部条目</a>
+        <a href="#/weak" data-nav="/weak"><span class="ico">⚠️</span>薄弱点</a>
+        <a href="#/map" data-nav="/map"><span class="ico">🗺️</span>知识导图</a>
+        <a href="#/books" data-nav="/books"><span class="ico">📖</span>电子书库</a>
+        <a href="#/review" data-nav="/review"><span class="ico">🔁</span>复习计划</a>
+        <a href="#/ai" data-nav="/ai"><span class="ico">🤖</span>AI 规则</a>
+      </nav>
+      <div class="side-foot">内容源：content/*.md<br />本地构建 · 离线可用</div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <form class="search-form" id="global-search" role="search">
+          <input id="global-search-input" type="search" placeholder="搜索标题 / 知识点 / 标签 / 正文…" aria-label="全局搜索" />
+          <button class="btn btn-primary" type="submit">搜索</button>
+        </form>
+      </header>
+      <main id="view" class="view" tabindex="-1"></main>
+      <footer class="foot">个人知识库 · 数据来自 content/*.md · 由 tools/build.ps1 生成</footer>
+    </div>
+  </div>
+
+  <div id="lightbox" class="lightbox" hidden>
+    <button class="close" type="button" aria-label="关闭">×</button>
+    <img alt="图片预览" />
+  </div>
+  <div id="toast" class="toast" hidden></div>
+</body>
+</html>

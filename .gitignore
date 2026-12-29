@@ -1,0 +1,11 @@
+# 电子书 PDF：体积大且有版权，不进仓库
+*.pdf
+课件/
+
+# 根目录原始截图（已复制到 site/assets/questions/）
+/*.png
+
+# 杂项
+.DS_Store
+Thumbs.db
+*.tmp
