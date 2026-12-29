@@ -2,8 +2,10 @@
 
 一个本地优先、可上 GitHub、可装到手机上的个人学习知识库。
 
+- **在线地址**：https://yjw256.github.io/knowledge-base/
+- **仓库**：https://github.com/Yjw256/knowledge-base
 - **内容**：`content/` 下一条目一个 Markdown 文件（题目 / 知识卡 / 笔记 / 实验记录 / 项目）
-- **网站**：`docs/` 纯静态站点（原生 HTML/CSS/JS），本地双击 `docs/index.html` 即可打开，也可用 GitHub Pages 在线访问
+- **网站**：`docs/` 纯静态站点（原生 HTML/CSS/JS），本地双击 `docs/index.html` 即可打开，也可用 GitHub Pages 在线访问（`docs/.nojekyll` 用来关闭 Jekyll，保证 `AI_PROTOCOL.md` 按原文访问）
 - **AI 协作**：所有 AI 先读根目录的 `AI_PROTOCOL.md`（含版本号自检规则）
 - **电子书**：`*.pdf` 和 `课件/` 留在本机不进 Git，网站书库在本地打开时可点开 PDF，在线显示「仅本机」
 
@@ -30,4 +32,4 @@ pwsh -NoProfile -File tools/check.ps1
 | `AI_PROTOCOL.md` | AI 协作协议（唯一规范） |
 | `使用说明.md` | 给人看的操作说明 |
 
-站点上线后地址形如：`https://<用户名>.github.io/<仓库名>/`
+在线地址：`https://yjw256.github.io/knowledge-base/`
