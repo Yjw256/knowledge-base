@@ -11,6 +11,9 @@ android/dist/
 *.jks
 *.keystore
 
+# 本机外部资料路径映射（WPS 协议助手用，不提交）
+tools/local-files.json
+
 # 杂项
 .DS_Store
 Thumbs.db

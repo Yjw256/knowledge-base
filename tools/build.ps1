@@ -4,8 +4,9 @@
   作用：
     1) 扫描 content/**/*.md（Markdown + frontmatter）→ 生成 docs/data/entries.js
     2) 扫描 docs/files/ 下的 Word 讲义 → 生成 docs/data/files.js（复习讲义目录）
-    3) 扫描本机全部 PDF（不进 Git）→ 生成 docs/data/books.js（电子书库目录）
-    4) 复制 AI_PROTOCOL.md 到 docs/，并生成 docs/data/ai.js（版本号 + 全文）
+    3) 扫描本机全部 PDF（不进 Git）+ 各科外部电子书 → 生成 docs/data/books.js（电子书库目录）
+    4) 扫描初三数学 / 高中物理必修三拓展资料 → 生成 docs/data/resources.js（含图片卷复制）
+    5) 复制 AI_PROTOCOL.md 到 docs/，并生成 docs/data/ai.js（版本号 + 全文）
   用法：pwsh -NoProfile -File tools/build.ps1
 #>
 [CmdletBinding()]
@@ -29,6 +30,19 @@ function Read-Utf8([string]$Path) {
 }
 function Write-Utf8([string]$Path, [string]$Text) {
     [System.IO.File]::WriteAllText($Path, $Text, $Utf8NoBom)
+}
+# 公开站点不泄露本机绝对路径：站内阅读的笔记/文本里，把 C:\...\xxx.pdf 缩成文件名
+function Hide-LocalPaths([string]$Text) {
+    if ([string]::IsNullOrEmpty($Text)) { return $Text }
+    $Text = [regex]::Replace($Text, '`[A-Za-z]:\\[^`\r\n]+`', {
+        param($m)
+        $inner = $m.Value.Substring(1, $m.Value.Length - 2)
+        '`' + (($inner -split '[\\/]')[-1]) + '`'
+    })
+    $Text = [regex]::Replace($Text, '[A-Za-z]:\\[^\s`"'',;，。；）)]+', {
+        param($m) ($m.Value -split '[\\/]')[-1]
+    })
+    return $Text
 }
 
 # ---------------------------------------------------------------- 解析条目
@@ -125,7 +139,7 @@ function ConvertTo-Entry {
     }
 }
 
-Write-Host '[1/4] 解析 content/*.md ...'
+Write-Host '[1/5] 解析 content/*.md ...'
 $entries = @()
 if (Test-Path -LiteralPath $ContentDir) {
     $seenIds = @{}
@@ -144,7 +158,7 @@ Write-Utf8 (Join-Path $DataDir 'entries.js') ("// 自动生成于 $stamp，请�
 Write-Host "      条目 $($entries.Count) 条 → docs/data/entries.js"
 
 # ---------------------------------------------------------------- 复习讲义（Word 等文档）
-Write-Host '[2/4] 扫描 docs/files 下的复习讲义 ...'
+Write-Host '[2/5] 扫描 docs/files 下的复习讲义 ...'
 $prevScript = Join-Path $PSScriptRoot 'build-previews.ps1'
 if (Test-Path -LiteralPath $prevScript) {
     Write-Host '      生成 Word 网页预览 ...'
@@ -156,9 +170,7 @@ $FileGroupOrder = @('高频电子线路', '自动控制原理', '模拟电子技
 
 function Get-FileGroup([string]$relToFiles) {
     $parts = $relToFiles -split '/'
-    # docs/files/大学课程/<课程名>/xxx.docx → 按课程分组
     if ($parts.Count -ge 3 -and $parts[0] -eq '大学课程') { return $parts[1] }
-    # docs/files/考研英语/xxx.docx → 按学科分组
     if ($parts.Count -ge 2) { return $parts[0] }
     return '其他'
 }
@@ -187,9 +199,20 @@ $filesJson = ConvertTo-Json -InputObject @($handouts) -Depth 6 -Compress
 Write-Utf8 (Join-Path $DataDir 'files.js') ("// 自动生成于 $stamp，请勿手改。新增 Word 讲义到 docs/files/ 后运行 tools/build.ps1`nwindow.DB_FILES = $filesJson;`n")
 Write-Host "      复习讲义 $($handouts.Count) 份 → docs/data/files.js"
 
+# ---------------------------------------------------------------- 本地外部文件映射（不进 Git，供 WPS 协议助手查路径）
+$LocalMap = [ordered]@{}
+$LocalSeq = 0
+function Get-NextLocalKey([string]$AbsPath) {
+    $script:LocalSeq++
+    $key = 'ext:' + $script:LocalSeq
+    $script:LocalMap[$key] = $AbsPath
+    return $key
+}
+
 # ---------------------------------------------------------------- 电子书库
-Write-Host '[3/4] 扫描本机 PDF ...'
-$GroupOrder = @('教材讲义', '习题册', '公式手册', '课件·笔记小结', '课件·讲义', '课件·基础习题册详解', '课件·课后作业', '课件·周测与答案', '课件·测试卷', '课件·其他')
+Write-Host '[3/5] 扫描本机 PDF 与各科电子书 ...'
+$SubjectOrder = @('高等数学', '高频电子线路', '自动控制原理', '模拟电子技术', '数字电子技术', '微机原理与接口技术')
+$GroupOrder = @('教材讲义', '期末复习', '习题册', '习题与答案', '公式手册', '实验与上机', '课件·笔记小结', '课件·讲义', '课件·基础习题册详解', '课件·课后作业', '课件·周测与答案', '课件·测试卷', '课件·其他')
 
 function Get-BookGroup([string]$rel) {
     if ($rel -like '../课件/*') {
@@ -208,26 +231,380 @@ function Get-BookGroup([string]$rel) {
     return '教材讲义'
 }
 
-$books = @()
+$books = [System.Collections.Generic.List[object]]::new()
 $pdfs = Get-ChildItem -LiteralPath $Root -Recurse -Filter *.pdf -File
 foreach ($pdf in $pdfs) {
     $rel = ([IO.Path]::GetRelativePath($SiteDir, $pdf.FullName)) -replace '\\', '/'
     $title = $pdf.BaseName -replace '^\(\d+(?:-\d+)?\)--\s*', ''
     $title = $title -replace '_已解密$', ''
-    $books += [ordered]@{
-        title  = $title
-        file   = $rel
-        group  = (Get-BookGroup $rel)
-        sizeKB = [math]::Round($pdf.Length / 1KB)
+    $subject = '高等数学'
+    foreach ($s in $SubjectOrder) { if ($rel -like "*$s*") { $subject = $s } }
+    $books.Add([ordered]@{
+        title   = $title
+        file    = $rel
+        key     = ''
+        subject = $subject
+        group   = (Get-BookGroup $rel)
+        sizeKB  = [math]::Round($pdf.Length / 1KB)
+    })
+}
+
+function Add-ExternalBook([string]$Subject, [string]$Group, [string]$Title, [string]$AbsPath) {
+    if (-not (Test-Path -LiteralPath $AbsPath)) {
+        $Warnings.Add("外部电子书不存在，已跳过：$AbsPath")
+        return
+    }
+    $fi = Get-Item -LiteralPath $AbsPath
+    $books.Add([ordered]@{
+        title   = $Title
+        file    = ''
+        key     = (Get-NextLocalKey $AbsPath)
+        subject = $Subject
+        group   = $Group
+        sizeKB  = [math]::Round($fi.Length / 1KB)
+    })
+}
+
+$D = 'D:\Users\Desktop\桌面资料整理'
+# 高频电子线路
+$gp = Join-Path $D 'QQ文件夹\04_高频电子线路\高频电子线路'
+Add-ExternalBook '高频电子线路' '教材讲义' '高频电子线路 · 电子教材' (Join-Path $gp '电子教材.pdf')
+Add-ExternalBook '高频电子线路' '期末复习' '高频电子线路 · 期末材料 1' (Join-Path $gp '期末材料1.pdf')
+Add-ExternalBook '高频电子线路' '期末复习' '高频电子线路 · 期末材料 2' (Join-Path $gp '期末材料2.pdf')
+Add-ExternalBook '高频电子线路' '习题册' '高频电子线路 · 作业题' (Join-Path $gp '作业题.pdf')
+
+# 自动控制原理
+$zk = Join-Path $D 'QQ文件夹\03_自动控制\自动控制原理'
+Add-ExternalBook '自动控制原理' '教材讲义' '自动控制原理 · 教材电子版' (Join-Path $zk '教材电子版.pdf')
+Add-ExternalBook '自动控制原理' '期末复习' '自动控制原理 · 期末资料 1' (Join-Path $zk '期末资料1.pdf')
+Add-ExternalBook '自动控制原理' '期末复习' '自动控制原理 · 期末资料 2（例题）' (Join-Path $zk '期末资料2_一些例题.pdf')
+Add-ExternalBook '自动控制原理' '期末复习' '自动控制原理 · 某年期末试卷' (Join-Path $zk '某年期末试卷.pdf')
+
+# 微机原理与接口技术
+$wj = Join-Path $D 'QQ文件夹\02_微机原理与接口技术'
+Add-ExternalBook '微机原理与接口技术' '教材讲义' '微机原理与接口技术 · 电子教材' (Join-Path $wj '电子教材.pdf')
+Add-ExternalBook '微机原理与接口技术' '期末复习' '微机原理与接口技术 · 复习材料（老师版）' (Join-Path $wj '复习材料（老师版）.pdf')
+Add-ExternalBook '微机原理与接口技术' '实验与上机' '微机原理与接口技术 · 实验 10 题' (Join-Path $wj '实验10题.pdf')
+
+# 模拟电子技术
+$md = Join-Path $D '05_课程学习\模电\模电\【批量下载】Part1 - 二极管等\模电知识点复习与习题讲解-b站'
+Add-ExternalBook '模拟电子技术' '课件·讲义' '模拟电子技术 · 模电课件合集（全）' (Join-Path $md '模电课件合集（全）.pdf')
+Add-ExternalBook '模拟电子技术' '习题与答案' '模拟电子技术 · 例题答案' (Join-Path $md '例题答案.pdf')
+Add-ExternalBook '模拟电子技术' '课件·其他' '模拟电子技术 · 考试注意事项' (Join-Path $md '考试注意事项.pdf')
+$md2 = Join-Path $D '05_课程学习\数电模电\数模电\水木清华阳哥\模电基础课程配套课件'
+Add-ExternalBook '模拟电子技术' '课件·讲义' '模电基础课 · 第 1 章 常用半导体器件' (Join-Path $md2 '模电初试基础课_第1章常用半导体器件第二部分.pdf')
+Add-ExternalBook '模拟电子技术' '课件·讲义' '模电基础课 · 第 2 章 基本放大电路（全）' (Join-Path $md2 '模电初试基础课_第2章基本放大电路-全.pdf')
+$tm = Join-Path $D '05_课程学习\数电模电\数模电\水木清华阳哥\数电与模电习题册'
+Add-ExternalBook '模拟电子技术' '习题册' '全国模电考研真题' (Join-Path $tm '全国模电考研真题.pdf')
+
+# 数字电子技术
+$sz = Join-Path $D '04_竞赛与比赛\电赛\电赛资料\441全国大学生电子设计大赛项目合集毕业设计单片机PCB电赛作品STM32-先转存在提取以免丢失\（先转存-避免失效）\01 新增竞赛空间电子设计大赛资料\独家电赛资料——竞赛空间\1-c语言电路学习资料\2-电路原理资料\数字电子技术基础+阎石+第五版.pdf'
+Add-ExternalBook '数字电子技术' '教材讲义' '数字电子技术基础（阎石 第五版）' $sz
+Add-ExternalBook '数字电子技术' '习题册' '全国数电考研真题' (Join-Path $tm '全国数电考研真题.pdf')
+
+$booksArr = @($books | Sort-Object `
+    @{ Expression = { $i = [array]::IndexOf($SubjectOrder, $_.subject); if ($i -lt 0) { 999 } else { $i } } },
+    @{ Expression = { $i = [array]::IndexOf($GroupOrder, $_.group); if ($i -lt 0) { 999 } else { $i } } },
+    @{ Expression = { $_.title }; Descending = $false })
+$booksJson = ConvertTo-Json -InputObject @($booksArr) -Depth 6 -Compress
+Write-Utf8 (Join-Path $DataDir 'books.js') ("// 自动生成于 $stamp，请勿手改。新增 PDF 后运行 tools/build.ps1`nwindow.DB_BOOKS = $booksJson;`n")
+Write-Host "      电子书 $($booksArr.Count) 本（高数 $((@($booksArr | Where-Object { $_.subject -eq '高等数学' })).Count) + 专业课 $((@($booksArr | Where-Object { $_.subject -ne '高等数学' })).Count)）→ docs/data/books.js"
+
+# ---------------------------------------------------------------- 拓展资料
+Write-Host '[4/5] 整理初三数学 / 高中物理必修三拓展资料 ...'
+$ResDir = Join-Path $SiteDir 'resources'
+$MathSrc = Join-Path $D '99_待确认\高中补课资料\补课\长沙长郡智谷高中初升高数学试卷'
+$PhysBookPdf = Join-Path $D '99_待确认\高中补课资料\教材帮高中物理人教版必修3册【认准唯一售后微信：ziliaode】.pdf'
+$PhysTopicsDir = Join-Path $D '99_待确认\高中补课资料\补课\高中物理\3.人教版物理举一反三-必修三（2025更完）'
+$PhysTestsDir = Join-Path $D '99_待确认\高中补课资料\补课\高中物理\物理试题\必修3'
+$ObsDir = 'D:\Users\Documents\Obsidian Vault'
+
+function Clean-SetTitle([string]$Name) {
+    $t = $Name -replace '（renrendoc）', '' -replace '（book118）', ''
+    return $t.Trim()
+}
+
+$mathTopics = [System.Collections.Generic.List[object]]::new()
+# 1) 图片卷（复制到 docs/resources/chusan-math/gallery，供线上与本地直接浏览）
+$galleryBranchItems = [System.Collections.Generic.List[object]]::new()
+if (Test-Path -LiteralPath $MathSrc) {
+    $setDirs = Get-ChildItem -LiteralPath $MathSrc -Directory | Sort-Object Name
+    $setIdx = 0
+    foreach ($sd in $setDirs) {
+        $imgFiles = Get-ChildItem -LiteralPath $sd.FullName -File | Where-Object { $_.Extension -match '^\.(jpg|jpeg|png|gif)$' }
+        if (-not $imgFiles) { continue }
+        $setIdx++
+        $slug = ('set-{0:d2}' -f $setIdx)
+        $destDir = Join-Path $ResDir "chusan-math\gallery\$slug"
+        if (-not (Test-Path -LiteralPath $destDir)) { New-Item -ItemType Directory -Force -Path $destDir | Out-Null }
+        $ordered = @($imgFiles | Sort-Object { $n = 0; if ($_.BaseName -match '(\d+)') { $n = [int]$Matches[1] }; $n })
+        $imgs = @()
+        $pageNo = 0
+        foreach ($img in $ordered) {
+            $pageNo++
+            $ext = $img.Extension.ToLower()
+            if ($ext -eq '.jpeg') { $ext = '.jpg' }
+            $destName = "page$pageNo$ext"
+            Copy-Item -LiteralPath $img.FullName -Destination (Join-Path $destDir $destName) -Force
+            $imgs += "resources/chusan-math/gallery/$slug/$destName"
+            foreach ($old in Get-ChildItem -LiteralPath $destDir -File | Where-Object { $_.BaseName -eq "page$pageNo" -and $_.Extension.ToLower() -ne $ext }) {
+                Remove-Item -LiteralPath $old.FullName -Force
+            }
+        }
+        $totalKB = [math]::Round((($imgFiles | Measure-Object Length -Sum).Sum) / 1KB)
+        $galleryBranchItems.Add([ordered]@{
+            id     = "math-gallery-$slug"
+            title  = (Clean-SetTitle $sd.Name)
+            kind   = 'gallery'
+            images = @($imgs)
+            pages  = $pageNo
+            sizeKB = $totalKB
+        })
     }
 }
-$books = @($books | Sort-Object @{ Expression = { [array]::IndexOf($GroupOrder, $_.group) } }, @{ Expression = { $_.title }; Descending = $false })
-$booksJson = ConvertTo-Json -InputObject @($books) -Depth 6 -Compress
-Write-Utf8 (Join-Path $DataDir 'books.js') ("// 自动生成于 $stamp，请勿手改。新增 PDF 后运行 tools/build.ps1`nwindow.DB_BOOKS = $booksJson;`n")
-Write-Host "      电子书 $($books.Count) 本 → docs/data/books.js"
+
+$textBranchItems = [System.Collections.Generic.List[object]]::new()
+if (Test-Path -LiteralPath $MathSrc) {
+    $ti = 0
+    foreach ($tf in (Get-ChildItem -LiteralPath $MathSrc -Filter '*文本版*.txt' -File | Sort-Object Name)) {
+        $ti++
+        $txt = Read-Utf8 $tf.FullName
+        $txt = $txt -replace "`r`n", "`n" -replace "`r", "`n"
+        $txt = Hide-LocalPaths $txt
+        $title = $tf.BaseName -replace '（文本版）$', ''
+        $textBranchItems.Add([ordered]@{
+            id      = "math-text-$ti"
+            title   = $title
+            kind    = 'text'
+            content = $txt
+            sizeKB  = [math]::Round($tf.Length / 1KB)
+        })
+    }
+}
+
+$mathBranches = @()
+if ($galleryBranchItems.Count -gt 0) {
+    $mathBranches += [ordered]@{
+        id    = 'math-school-tests'
+        name  = '名校入学分班卷'
+        desc  = '长沙名校初升高 / 高一入学考试数学卷，按套浏览原卷图片'
+        items = @($galleryBranchItems)
+    }
+}
+if ($textBranchItems.Count -gt 0) {
+    $mathBranches += [ordered]@{
+        id    = 'math-text-tests'
+        name  = '文本版试卷'
+        desc  = '可直接在线读题的文字版试卷'
+        items = @($textBranchItems)
+    }
+}
+$mathTopics.Add([ordered]@{
+    id       = 'chusan-math'
+    name     = '初三数学'
+    stamp    = '数'
+    subtitle = '初升高数学衔接 · 长沙名校入学分班考与中考复习'
+    branches = @($mathBranches)
+})
+
+# 2) 高中物理必修三
+$physBranches = [System.Collections.Generic.List[object]]::new()
+$bookItems = [System.Collections.Generic.List[object]]::new()
+if (Test-Path -LiteralPath $PhysBookPdf) {
+    $fi = Get-Item -LiteralPath $PhysBookPdf
+    $bookItems.Add([ordered]@{
+        id     = 'phys-textbook'
+        title  = '教材帮 · 高中物理 必修第三册（人教版）'
+        kind   = 'pdf'
+        key    = (Get-NextLocalKey $PhysBookPdf)
+        sizeKB = [math]::Round($fi.Length / 1KB)
+        note   = '教辅 PDF · 本机默认用 WPS 打开'
+    })
+}
+if (Test-Path -LiteralPath $PhysTestsDir) {
+    $sumFile = Get-ChildItem -LiteralPath $PhysTestsDir -Recurse -Filter '*知识清单*.docx' -File | Select-Object -First 1
+    if ($sumFile) {
+        $bookItems.Add([ordered]@{
+            id     = 'phys-knowledge-list'
+            title  = '必修第三册 · 知识清单'
+            kind   = 'word'
+            key    = (Get-NextLocalKey $sumFile.FullName)
+            sizeKB = [math]::Round($sumFile.Length / 1KB)
+            note   = 'Word 文档 · 本机默认用 WPS 打开'
+        })
+    }
+}
+if ($bookItems.Count -gt 0) {
+    $physBranches.Add([ordered]@{
+        id    = 'phys-books'
+        name  = '教材与知识清单'
+        desc  = '教材帮必修三 + 全册知识清单'
+        items = @($bookItems)
+    })
+}
+
+# 举一反三专题：学生版与教师版配对
+$topicMap = @{}
+if (Test-Path -LiteralPath $PhysTopicsDir) {
+    $studentFiles = Get-ChildItem -LiteralPath $PhysTopicsDir -File -Filter '*.docx' | Where-Object { $_.Name -match '（学生版）' }
+    $teacherDir = Join-Path $PhysTopicsDir '教师版（含答案解析，目录与学生版一致）'
+    foreach ($sf in $studentFiles) {
+        $mm = [regex]::Match($sf.BaseName, '^专题\s*([0-9]+(?:\.[0-9]+)?)\s+(.+?)（学生版）')
+        if (-not $mm.Success) { continue }
+        $num = $mm.Groups[1].Value
+        $name = $mm.Groups[2].Value.Trim()
+        $tp = Join-Path $teacherDir ($sf.Name -replace '（学生版）', '（教师版）')
+        if (-not (Test-Path -LiteralPath $tp)) {
+            $cand = Get-ChildItem -LiteralPath $teacherDir -File -Filter "*$num*$name*" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($cand) { $tp = $cand.FullName }
+        }
+        if (-not (Test-Path -LiteralPath $tp)) {
+            $tp2 = Get-ChildItem -LiteralPath $teacherDir -File -Filter "*$($sf.BaseName.Split(' ')[0])*" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($tp2) { $tp = $tp2.FullName }
+        }
+        $entry = [ordered]@{
+            num     = $num
+            title   = "专题 $num $name"
+            student = (Get-NextLocalKey $sf.FullName)
+            teacher = ''
+            sizeKB  = [math]::Round($sf.Length / 1KB)
+        }
+        if (Test-Path -LiteralPath $tp) {
+            $entry.teacher = (Get-NextLocalKey $tp)
+            $entry.sizeKB = [math]::Round(((Get-Item -LiteralPath $sf.FullName).Length + (Get-Item -LiteralPath $tp).Length) / 1KB)
+        }
+        $topicMap[$num] = $entry
+    }
+}
+$chapterNames = [ordered]@{
+    '1'  = '第九章 静电场及其应用'
+    '10' = '第十章 静电场中的能量'
+    '11' = '第十一章 电路及其应用'
+    '12' = '第十二章 电能 能量守恒定律'
+    '13' = '第十三章 电磁感应与电磁波初步'
+}
+$sortedNums = @($topicMap.Keys | Sort-Object {
+    $p = $_ -split '\.'
+    $maj = [int]$p[0]; $min = 0; if ($p.Count -gt 1) { [int]$p[1] } else { 0 }
+    if ($maj -eq 1) { $maj = 9 }
+    ($maj * 100) + $min
+})
+$topicIdx = 0
+foreach ($chKey in $chapterNames.Keys) {
+    $chItems = [System.Collections.Generic.List[object]]::new()
+    foreach ($num in $sortedNums) {
+        $maj = ($num -split '\.')[0]
+        $mapped = if ($maj -eq '1') { '1' } else { $maj }
+        if ($mapped -ne $chKey) { continue }
+        $topicIdx++
+        $it = $topicMap[$num]
+        $chItems.Add([ordered]@{
+            id         = "phys-topic-$topicIdx"
+            title      = $it.title
+            kind       = 'wordpair'
+            studentKey = $it.student
+            teacherKey = $it.teacher
+            sizeKB     = $it.sizeKB
+        })
+    }
+    if ($chItems.Count -gt 0) {
+        $physBranches.Add([ordered]@{
+            id    = "phys-ch-$chKey"
+            name  = $chapterNames[$chKey]
+            desc  = '人教版必修第三册 · 举一反三专题（学生版 / 教师版）'
+            items = @($chItems)
+        })
+    }
+}
+
+# 试卷与知识汇总（来自 物理试题\必修3）
+$testItems = [System.Collections.Generic.List[object]]::new()
+if (Test-Path -LiteralPath $PhysTestsDir) {
+    $idx = 0
+    foreach ($tf in (Get-ChildItem -LiteralPath $PhysTestsDir -Recurse -File | Where-Object { $_.Extension -match '^\.(docx|doc|pdf)$' } | Sort-Object FullName)) {
+        if ($tf.BaseName -match '知识清单') { continue }
+        $idx++
+        $kind = if ($tf.Extension -eq '.pdf') { 'pdf' } else { 'word' }
+        $testItems.Add([ordered]@{
+            id     = "phys-test-$idx"
+            title  = $tf.BaseName
+            kind   = $kind
+            key    = (Get-NextLocalKey $tf.FullName)
+            sizeKB = [math]::Round($tf.Length / 1KB)
+            note   = if ($kind -eq 'word') { 'Word 文档 · 本机默认用 WPS 打开' } else { 'PDF · 本机默认用 WPS 打开' }
+        })
+    }
+}
+if ($testItems.Count -gt 0) {
+    $physBranches.Add([ordered]@{
+        id    = 'phys-tests'
+        name  = '试卷与知识汇总'
+        desc  = '期中复习卷与知识梳理'
+        items = @($testItems)
+    })
+}
+
+# Obsidian 三篇必修三笔记 → 站内阅读
+$noteItems = [System.Collections.Generic.List[object]]::new()
+if (Test-Path -LiteralPath $ObsDir) {
+    $noteNames = @(
+        '物理必修三期末训练卷（练习帮精选50题）.md',
+        '物理必修三期末训练卷（分节覆盖61题）.md',
+        '物理必修三试卷资源清单.md'
+    )
+    $ni = 0
+    foreach ($nn in $noteNames) {
+        $np = Join-Path $ObsDir $nn
+        if (-not (Test-Path -LiteralPath $np)) { $Warnings.Add("Obsidian 笔记不存在，已跳过：$nn"); continue }
+        $ni++
+        $md = (Read-Utf8 $np) -replace "`r`n", "`n" -replace "`r", "`n"
+        $md = [regex]::Replace($md, '(?s)^---\n.*?\n---\n?', '')
+        $md = Hide-LocalPaths $md
+        $title = $nn -replace '\.md$', ''
+        foreach ($ln in ($md -split "`n")) {
+            if ($ln -match '^#\s+(.+)$') { $title = $Matches[1].Trim(); break }
+        }
+        $noteItems.Add([ordered]@{
+            id      = "phys-note-$ni"
+            title   = $title
+            kind    = 'note'
+            content = $md.Trim()
+            sizeKB  = [math]::Round((Get-Item -LiteralPath $np).Length / 1KB)
+        })
+    }
+}
+if ($noteItems.Count -gt 0) {
+    $physBranches.Add([ordered]@{
+        id    = 'phys-notes'
+        name  = '自编训练卷与资源清单'
+        desc  = 'Obsidian 笔记整理成站内可直接阅读的页面'
+        items = @($noteItems)
+    })
+}
+
+$physicsTopic = [ordered]@{
+    id       = 'physics-bx3'
+    name     = '高中物理必修三'
+    stamp    = '物'
+    subtitle = '人教版必修第三册 · 教材 / 举一反三 / 试卷 / 笔记'
+    branches = @($physBranches)
+}
+
+$resourcesObj = [ordered]@{
+    topics = @($mathTopics[0], $physicsTopic)
+}
+$resourcesJson = ConvertTo-Json -InputObject $resourcesObj -Depth 10 -Compress
+Write-Utf8 (Join-Path $DataDir 'resources.js') ("// 自动生成于 $stamp，请勿手改。由 tools/build.ps1 扫描本机资料生成`nwindow.DB_RESOURCES = $resourcesJson;`n")
+$mathCount = 0; foreach ($b in $mathBranches) { $mathCount += @($b.items).Count }
+$physCount = 0; foreach ($b in $physBranches) { $physCount += @($b.items).Count }
+Write-Host "      拓展资料：初三数学 $mathCount 项 / 高中物理必修三 $physCount 项 → docs/data/resources.js"
+
+# 本地映射表只写本机，不进 Git
+$LocalMapPath = Join-Path $PSScriptRoot 'local-files.json'
+Write-Utf8 $LocalMapPath ((ConvertTo-Json -InputObject $LocalMap -Depth 4) + "`n")
 
 # ---------------------------------------------------------------- AI 协议
-Write-Host '[4/4] 同步 AI_PROTOCOL.md ...'
+Write-Host '[5/5] 同步 AI_PROTOCOL.md ...'
 $protoPath = Join-Path $Root 'AI_PROTOCOL.md'
 $protoRaw = Read-Utf8 $protoPath
 $pv = [regex]::Match($protoRaw, '(?m)^protocol_version:\s*(\d+)').Groups[1].Value
