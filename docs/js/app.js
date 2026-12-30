@@ -444,6 +444,37 @@
     return '<button type="button" class="collapse-all-btn" data-all-weak="' + esc(scope) + '">' + (all ? '全部收起' : '全部展开') + '</button>';
   }
 
+  function entryBriefText(e) {
+    let txt = '';
+    const body = String(e.body || '');
+    if (body) {
+      const lines = body.split(/\r?\n/);
+      const cleanL = (l) => (l || '').replace(/^>\s?/, '').replace(/^[-*+]\s+/, '').replace(/^\d+[.、]\s*/, '').trim();
+      const l1 = lines.find((l) => l.indexOf('一句话结论') !== -1 && l.trim().indexOf('#') !== 0);
+      if (l1) {
+        txt = cleanL(l1);
+      } else {
+        const picked = [];
+        for (let i = 0; i < lines.length && picked.length < 3; i++) {
+          const rawL = lines[i].trim();
+          if (!rawL || rawL.indexOf('#') === 0 || rawL.indexOf('![') === 0 || rawL.indexOf('---') === 0 || rawL.indexOf('<') === 0) continue;
+          const c = cleanL(rawL);
+          if (c) picked.push(c);
+          if (picked.join(' ').length >= 70) break;
+        }
+        txt = picked.join(' ');
+      }
+    }
+    if (!txt) txt = String(e.summary || '');
+    txt = txt
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(/<[^>]+>/g, '')
+      .replace(/`+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return trimMdKeepMath(txt, 118) || String(e.summary || '');
+  }
+
   function entryCard(e, i) {
     const st = effStatus(e);
     const meta = subjectMeta(subjectOf(e), e.domain);
@@ -458,7 +489,7 @@
         '<span class="status-pill st-' + statusClass(st) + '">' + esc(st) + '</span>' +
       '</div>' +
       '<h3>' + esc(e.title) + '</h3>' +
-      '<p class="entry-summary">' + esc(e.summary || '') + '</p>' +
+      '<div class="entry-summary entry-brief-md prose">' + renderMarkdown(entryBriefText(e)) + '</div>' +
       '<div class="entry-tags">' + tags + '</div>' +
       '<div class="entry-card-foot">' +
         '<span class="entry-date">' + esc(e.date || '') + '</span>' +
@@ -524,7 +555,7 @@
     const today = todayStr();
     const groups = subjectGroups();
     const wGroups = weakGroups();
-    const reviewRows = ENTRIES.map((e) => ({ e: e, info: reviewRoundInfo(e) }));
+    const reviewRows = ENTRIES.concat(inboxReviewEntries()).map((e) => ({ e: e, info: reviewRoundInfo(e) }));
     const todayRows = sortTodayRows(reviewRows.filter((r) => r.info.next <= today || (r.info.doneToday && r.info.wasDueToday)));
     const pendingRows = todayRows.filter((r) => !r.info.doneToday);
     const doneRows = todayRows.filter((r) => r.info.doneToday);
@@ -583,13 +614,15 @@
 
     html += extSectionHtml();
 
+    const homeRevRows = ui.homeRevOpen ? todayRows : todayRows.slice(0, 6);
     html += '<section class="section"><div class="section-head"><div><h2>今日待复习</h2>' +
-      '<p class="section-desc">艾宾浩斯遗忘曲线：学完后第 1 / 2 / 4 / 7 / 15 / 30 天各回看一次；点「已复习」划掉，再点可撤销</p></div>' +
-      '<a class="more" href="#/review">完整复习计划 →</a></div>' +
+      '<p class="section-desc">考研与专业课优先排前面，点标题可原地遮解析自测；点「已复习」划掉，再点可撤销</p></div>' +
+      '<div class="section-tools">' + (pendingCount ? '<a class="btn btn-gold btn-sm" href="' + hashWith('/quest', { mode: 'due' }) + '">自测到期卡</a>' : '') + '<a class="more" href="#/review">完整复习计划 →</a></div></div>' +
       '<div class="review-board card">' + stageStrip(activeRounds) +
       (todayRows.length
         ? (doneRows.length && !pendingCount ? '<div class="today-done-tip">今天的复习都划掉啦，点「撤销」可以恢复。</div>' : '') +
-          '<div class="review-list today-review-list">' + todayRows.map((r) => reviewRow(r, today)).join('') + '</div>'
+          '<div class="review-list today-review-list">' + homeRevRows.map((r) => reviewRow(r, today)).join('') + '</div>' +
+          (todayRows.length > 6 ? '<div class="home-rev-more"><button type="button" class="btn btn-paper btn-sm" data-home-rev-more="1">' + (ui.homeRevOpen ? '收起，只看前 6 项 ▴' : '展开其余 ' + (todayRows.length - 6) + ' 项待复习 ▾') + '</button></div>' : '')
         : '<div class="empty-inline">今天没有到期的学习卡片，去学点新东西吧。</div>') +
       '</div></section>';
 
@@ -683,12 +716,20 @@
   }
 
   function viewEntries(params) {
+    if (params.get('box') === 'inbox') return viewInbox(params);
     const cur = {};
     params.forEach((v, k) => { cur[k] = v; });
     const f = {
       subject: cur.subject || '', chapter: cur.chapter || '', type: cur.type || '',
       status: cur.status || '', tag: cur.tag || '', weak: cur.weak || '', q: (cur.q || '').trim()
     };
+    if (f.subject) {
+      const knownKeys = Array.from(new Set(ENTRIES.map((e) => e.subject).concat(SUBJECT_ORDER).filter(Boolean)));
+      if (!knownKeys.includes(f.subject)) {
+        const hit = knownKeys.find((k) => subjectMeta(k, '').title === f.subject);
+        if (hit) f.subject = hit;
+      }
+    }
     const list = filteredEntries(f);
     const uniq = (arr) => Array.from(new Set(arr.filter(Boolean)));
     const subjects = uniq(ENTRIES.map((e) => e.subject));
@@ -699,9 +740,11 @@
       '<span class="cards-head-mark" aria-hidden="true">卡</span>' +
       '<div><h1>学习卡片</h1><p class="page-sub">把每一道题、每一张知识卡收进手帐 · 共 ' + ENTRIES.length + ' 张卡片，当前筛选出 ' + list.length + ' 张</p></div></div>';
 
+    html += boxSwitchHtml(false, inboxActiveItems().length);
+
     html += '<form class="card toolbar" data-route-form="q">' +
       '<div class="toolbar-row toolbar-search">' +
-        '<span class="toolbar-ico" aria-hidden="true">🔍</span>' +
+        '<span class="toolbar-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#8b6a4a" stroke-width="2.2" stroke-linecap="round" style="display:block;"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg></span>' +
         '<input type="search" name="q" value="' + esc(f.q) + '" placeholder="在标题、标签、正文中搜索…" />' +
         '<button class="btn btn-primary" type="submit">搜索</button>' +
       '</div>' +
@@ -713,6 +756,10 @@
         (Object.values(f).some((v) => v) ? '<a class="btn btn-ghost btn-sm" href="#/entries">清除筛选</a>' : '') +
       '</div>' +
       '</form>';
+
+    html += '<div class="list-quick-bar"><span class="lq-info">当前筛选出 <b>' + list.length + '</b> 张学习卡片，想先自己试试？</span><div class="row-actions">' +
+      (list.length > 10 ? '<button type="button" class="btn btn-paper btn-sm" data-quiz-filter-sample="10">随机抽 10 张</button>' : '') +
+      '<button type="button" class="btn btn-gold btn-sm" data-quiz-filter-all="1">自测当前筛选</button></div></div>';
 
     let chips = '';
     [['weak', '薄弱点', f.weak], ['tag', '标签', f.tag], ['chapter', '章节', f.chapter], ['q', '搜索', f.q]].forEach(([k, label, v]) => {
@@ -748,8 +795,16 @@
   }
 
   /* ---------------- 学习卡片详情 ---------------- */
+    function detailReviewButtonHtml(e) {
+    const info = reviewRoundInfo(e);
+    const done = info.doneToday;
+    return '<button type="button" class="btn btn-paper btn-sm detail-review-btn' + (done ? ' is-done' : '') + '" data-review-done="' + esc(e.id) + '" data-detail-review-btn="1" aria-label="' + (done ? '撤销今天已复习' : '标记为今天已复习') + '">' +
+      (done ? '<span class="btn-ico" aria-hidden="true">↺</span><span>今天已复习（点按撤销）</span>' : '<span class="btn-ico" aria-hidden="true">✓</span><span>标记今天已复习</span>') +
+      '</button>';
+  }
+
   function viewEntry(id) {
-    const e = ENTRIES.find((x) => x.id === id);
+    const e = findEntryForQuiz(id);
     if (!e) return notFound('找不到这条内容（id: ' + id + '）');
     const st = effStatus(e);
     const rev = state.reviews[e.id];
@@ -757,11 +812,9 @@
     const revText = rev
       ? (doneToday ? '今天已复习 · 下次回看 ' + rev.next + '（再点「撤销」可恢复）' : '上次复习 ' + rev.last + ' · 下次回看 ' + rev.next)
       : ('录入于 ' + (e.date || '') + ' · 尚未复习');
-    const imgs = (e.images || []).filter((img) => !String(e.body || '').includes(img)).map((img) =>
-      '<figure class="entry-figure"><img class="entry-img" src="' + esc(img) + '" alt="' + esc(e.title) + ' 配图" data-zoom loading="lazy" /></figure>').join('');
 
-    const backTarget = ui.lastListHash || '#/entries';
-    let html = '<a class="back-link" data-entry-back="1" href="' + esc(backTarget) + '">' + esc(listPageLabelForHash(backTarget)) + '</a>';
+    const backTarget = e._inbox ? hashWith('/entries', { box: 'inbox' }) : (ui.lastListHash || '#/entries');
+    let html = '<a class="back-link" data-entry-back="1" href="' + esc(backTarget) + '">' + esc(e._inbox ? '← 返回错题速记箱' : listPageLabelForHash(backTarget)) + '</a>';
     html += '<article class="entry-detail card">';
     html += '<header class="entry-head"><div class="entry-card-top">' +
       '<span class="badge t-' + typeClass(e.type) + '">' + esc(e.type) + '</span>' +
@@ -769,7 +822,7 @@
       '<span class="status-pill st-' + statusClass(st) + '">' + esc(st) + '</span></div>';
     html += '<h1>' + esc(e.title) + '</h1>';
     html += '<div class="entry-meta">' +
-      (e.chapter ? '<span>📖 ' + esc(e.chapter) + '</span>' : '') +
+      (e.chapter ? '<span class="meta-chap"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#8b6543" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-2px;margin-right:3px;"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>' + esc(e.chapter) + '</span>' : '') +
       (e.source ? '<span>来源：' + esc(e.source) + '</span>' : '') +
       (e.date ? '<span>录入：' + esc(e.date) + '</span>' : '') +
       (e.tags || []).map((t) => '<span class="tag">' + esc(t) + '</span>').join('') +
@@ -777,12 +830,12 @@
     html += '<div class="entry-actions"><div class="status-group">' +
       STATUSES.map((s) => '<button type="button" class="chip-btn st-' + statusClass(s) + (s === st ? ' active' : '') + '" data-set-status="' + s + '" data-id="' + esc(e.id) + '">' + s + '</button>').join('') +
       '</div>' +
-      reviewButtonHtml(e, false) +
-      '<button type="button" class="btn" data-toggle-raw>查看原文 .md</button></div>';
-    html += '<div class="review-info">' + esc(revText) + ' · 文件：' + esc(e.file || '') + '</div></header>';
-    html += imgs;
-    html += '<div class="prose">' + renderMarkdown(applyLocalPersonal(e.body)) + '</div>';
-    if (e.raw) html += '<pre id="raw-box" class="raw-md" hidden>' + esc(e.raw) + '</pre>';
+      detailReviewButtonHtml(e) +
+      '<button type="button" class="btn btn-paper" data-toggle-raw>' + (e.raw && e.raw !== e.body ? '查看原文' : '查看原文') + '</button></div>';
+    html += '<div class="review-info">' + esc(revText) + '</div></header>';
+    html += '<div id="entry-prose-wrap" class="entry-prose-wrap">' + entryProseHtml(e) + '</div>';
+    html += '<div id="entry-quiz-bar">' + entryQuizBarHtml(e.id) + '</div>';
+    html += '<pre id="raw-box" class="raw-md" hidden>' + (e.file ? esc('源文件位置：' + e.file) + '\n\n' : '') + esc(e.raw || '') + '</pre>';
     html += '</article>';
     return html;
   }
@@ -2086,32 +2139,12 @@
     }).join('');
     return links ? '<div class="rd-links"><span class="rd-links-label">来源</span>' + links + '</div>' : '';
   }
-  function radarCardsHtml(day) {
+    function radarCardsHtml(day) {
     const items = Array.isArray(day.items) ? day.items : [];
     if (!items.length) return '<div class="empty-inline">本期简报还在整理中。</div>';
-    const circled = ['①', '②', '③', '④', '⑤', '⑥'];
-    return '<div class="rd-grid">' + items.map((it, idx) => {
-      const cls = radarTagCls(it.tag);
-      const isLead = idx === 0 || cls === 'job';
-      let inner = '';
-      if (Array.isArray(it.points) && it.points.length) {
-        inner += '<div class="rd-points">' + it.points.map((p, pi) =>
-          '<div class="rd-point"><b>' + esc(circled[pi] || (pi + 1) + '.') + ' ' + esc(p.k || '') + '</b><p>' + esc(p.v || '') + '</p></div>'
-        ).join('') + '</div>';
-      }
-      if (it.text) {
-        String(it.text).split(/\n+/).map((s) => s.trim()).filter(Boolean).forEach((para) => {
-          inner += '<p class="rd-text">' + esc(para) + '</p>';
-        });
-      }
-      inner += radarUrlsHtml(it.urls);
-      return '<article class="rd-note rd-c-' + cls + (isLead ? ' rd-note-lead' : '') + '" data-radar-note="' + idx + '">' +
-        '<span class="rd-tape" aria-hidden="true"></span>' +
-        '<div class="rd-note-head"><span class="rd-tag">' + esc(it.tag || '精选') + '</span><span class="rd-idx">' + (idx + 1) + '</span></div>' +
-        (it.title ? '<h3 class="rd-title">' + esc(it.title) + '</h3>' : '') +
-        inner +
-        '</article>';
-    }).join('') + '</div>';
+    return '<div class="rd-grid">' + items.map((it, idx) =>
+      radarOneCardHtml(it, idx, String(day.date || '') + '#' + idx, (day.date || '') + ' 简报', false)
+    ).join('') + '</div>';
   }
   function radarNotesHtml(day) {
     let h = '';
@@ -2131,6 +2164,7 @@
     const data = radarData();
     const days = data.days;
     const readCount = Object.keys(growth.radarRead || {}).length;
+    const isFavView = !!(params && params.get('view') === 'fav');
 
     let html = '<div class="page-head"><h1>每日风向雷达</h1><p class="page-sub">每晚 21:15 自动推送电子就业风口、AI 前沿、芯片动态和 GitHub 飙升好项目；精选 3～5 则，读完点打卡领 +' + RADAR_COIN + ' 星币。</p></div>';
 
@@ -2141,10 +2175,15 @@
         '<span class="rd-rule-note">每期简报星币只发一次，攒星币可去心愿商店兑换奖励</span>' +
       '</div>' +
       '<div class="rd-topbar-actions">' +
-        '<button type="button" class="btn btn-paper" data-radar-refresh="1">↻ 拉取最新简报</button>' +
+        (isFavView ? '' : '<button type="button" class="btn btn-paper" data-radar-refresh="1">↻ 拉取最新简报</button>') +
+        '<a class="btn btn-gold" data-radar-fav-link="1" href="' + (isFavView ? '#/radar' : hashWith('/radar', { view: 'fav' })) + '">' + (isFavView ? '返回最新简报' : (radarFavCount() ? ('我的收藏 (' + radarFavCount() + ')') : '我的收藏')) + '</a>' +
         '<a class="btn btn-berry" href="#/growth">去心愿商店看看 →</a>' +
       '</div>' +
     '</div>';
+
+    if (isFavView) return html + radarFavViewHtml();
+
+    html += radarStatsCardHtml();
 
     if (!days.length) {
       return html + '<section class="rd-empty card"><span class="rd-tape"></span><h2>风向雷达即将开刊</h2><p>第一期简报会由每晚 21:15 的定时任务自动推送到这里。你也可以点上方「拉取最新简报」立即检查一次。</p></section>';
@@ -2319,7 +2358,7 @@
     const filtered = BOOKS.filter((b) => (!subjectParam || b.subject === subjectParam) && matches(b));
     const shownSubjects = subjects.filter((s) => filtered.some((b) => b.subject === s));
 
-    let html = '<div class="page-head"><h1>电子书库</h1><p class="page-sub">共 ' + BOOKS.length + ' 份资料（PDF / PPT / Word）· 按 ' + subjects.length + ' 个科目分书架收纳 · 本地默认用 WPS 打开</p></div>';
+    let html = '<div class="page-head"><h1>电子书库</h1><p class="page-sub">共 ' + BOOKS.length + ' 份资料（PDF / PPT / Word）· 按 ' + subjects.length + ' 个科目分书架收纳 · 本地默认用 WPS 打开。点每行右侧「✎ 带读提问」一键复制讲书指令，填上页码发给 AI 就能带你精读</p></div>';
     if (isLocal) {
       html += '<div class="book-tip">📂 当前是<b>本地打开</b>：点「WPS 打开」会直接调用本机 WPS（第一次浏览器会问「是否打开 WPS Office」，点允许即可）；旁边小按钮可临时用浏览器打开。若没反应，先双击一次 <code>打开本地版知识库.bat</code> 注册协议。</div>';
     } else {
@@ -2369,16 +2408,18 @@
           const gList = list.filter((b) => b.group === gr);
           html += '<div class="book-group-block"><div class="book-group-title"><span>' + esc(gr) + '</span><em>' + gList.length + '</em></div><div class="book-list">' +
             gList.map((b) => {
-              const main = '<span class="book-ico">' + (isLocal ? '📖' : '📕') + '</span>' +
+              const main = '<span class="book-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#8b6543" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg></span>' +
                 '<span class="book-main"><span class="book-title">' + esc(b.title) + '</span>' +
                 '<span class="book-meta">' + esc(b.group) + ' · ' + fmtSize(b.sizeKB) + '</span></span>';
               if (isLocal) {
                 const token = b.key || b.file;
                 let row = '<div class="book-row"><a class="book-item book-wps" href="' + wpsHref(token) + '" title="用本机 WPS 打开">' + main + '<span class="book-open">WPS 打开 ↗</span></a>';
                 if (b.file) row += '<a class="book-alt" href="' + encodeBookPath(b.file) + '" target="_blank" rel="noopener" title="在浏览器新标签页打开">浏览器</a>';
+                row += '<button type="button" class="book-ask-btn" data-book-ask="' + BOOKS.indexOf(b) + '" title="复制让 AI 带读这本书某一页的提示词">带读提问</button>';
                 return row + '</div>';
               }
-              return '<div class="book-item disabled" data-local-book="1" role="button" tabindex="0" title="点击查看怎么打开本地 PDF">' + main + '<span class="local-only">仅本机</span></div>';
+              return '<div class="book-row book-row-offline"><div class="book-item disabled" data-local-book="1" role="button" tabindex="0" title="点击查看怎么打开本地 PDF">' + main + '<span class="local-only">仅本机</span></div>' +
+                '<button type="button" class="book-ask-btn" data-book-ask="' + BOOKS.indexOf(b) + '" title="复制让 AI 带读这本书某一页的提示词">带读提问</button></div>';
             }).join('') +
             '</div></div>';
         });
@@ -2597,7 +2638,7 @@
   function dueDateOf(e) {
     const rev = state.reviews[e.id];
     if (rev && rev.next) return rev.next;
-    return addDays(e.date || todayStr(), INTERVALS[0]);
+    return e._inbox ? (e.date || todayStr()) : addDays(e.date || todayStr(), INTERVALS[0]);
   }
 
   function reviewRoundInfo(e) {
@@ -2612,7 +2653,7 @@
     if (doneToday) {
       if (typeof rev.wasDue === 'boolean') wasDueToday = rev.wasDue;
       else if (prev && prev.next) wasDueToday = prev.next <= today;
-      else wasDueToday = addDays(e.date || today, INTERVALS[0]) <= today;
+      else wasDueToday = (e._inbox ? (e.date || today) : addDays(e.date || today, INTERVALS[0])) <= today;
     }
     let prevStep = step;
     if (doneToday) {
@@ -2629,6 +2670,7 @@
 
   function sortTodayRows(rows) {
     return rows.slice().sort((a, b) =>
+      (isPrepSubject(a.e) ? 1 : 0) - (isPrepSubject(b.e) ? 1 : 0) ||
       String(a.info.dueKey).localeCompare(String(b.info.dueKey)) ||
       String(a.e.title).localeCompare(String(b.e.title), 'zh'));
   }
@@ -2668,7 +2710,7 @@
       : 0;
     const nextStep = Math.min(curStep + 1, INTERVALS.length - 1);
     const next = addDays(today, INTERVALS[nextStep]);
-    const entry = ENTRIES.find((x) => x.id === id);
+    const entry = findEntryForQuiz(id);
     const oldNext = cur && cur.next ? cur.next : addDays((entry && entry.date) || today, INTERVALS[0]);
     const prev = cur ? { step: cur.step, last: cur.last, next: cur.next } : null;
     state.reviews[id] = {
@@ -2715,7 +2757,7 @@
   function viewReview() {
     ui.revFold = ui.revFold || {};
     const today = todayStr();
-    const rows = ENTRIES.map((e) => ({ e: e, info: reviewRoundInfo(e) }));
+    const rows = ENTRIES.concat(inboxReviewEntries()).map((e) => ({ e: e, info: reviewRoundInfo(e) }));
     const todayRows = sortTodayRows(rows.filter((r) => r.info.next <= today || (r.info.doneToday && r.info.wasDueToday)));
     const upcoming = rows.filter((r) => r.info.next > today && !r.info.doneToday)
       .sort((a, b) => a.info.next.localeCompare(b.info.next) || String(a.e.title).localeCompare(String(b.e.title), 'zh'));
@@ -2728,9 +2770,9 @@
 
     let html = '<div class="page-head"><h1>复习计划</h1><p class="page-sub">按艾宾浩斯遗忘曲线安排：学完后第 1、2、4、7、15、30 天各回看一次；按科目折叠分组，点「已复习」原地划线、再点「撤销」恢复并退回星币。</p></div>';
     html += '<div class="review-board card">' + stageStrip(activeRounds) + depositReviewBanner() + '</div>' +
-      overdueDepositHtml() +
-      '<div class="section-tools" style="justify-content:flex-end;margin-bottom:8px"><a class="btn btn-gold btn-sm" href="' + hashWith('/quest', { mode: 'due' }) + '">按到期队列去闯关翻面 →</a></div>';
-    html += '<section class="section"><div class="section-head"><h2>' + dueTitle + '</h2></div>';
+      overdueDepositHtml();
+    html += '<section class="section"><div class="section-head" style="align-items:center"><h2>' + dueTitle + '</h2>' +
+      '<div class="section-tools">' + (pendingCount ? '<a class="btn btn-gold btn-sm" href="' + hashWith('/quest', { mode: 'due' }) + '">翻面自测到期队列</a>' : '') + '</div></div>';
     html += todayRows.length
       ? (doneCount && !pendingCount ? '<div class="today-done-tip">今天的复习都划掉啦，点「撤销」可以恢复。</div>' : '') + reviewSubjectGroupsHtml(todayRows, today, 'due')
       : '<div class="empty">今天没有到期的学习卡片 🎉</div>';
@@ -3230,7 +3272,7 @@
     const today = todayStr();
     const cur = state.reviews[id] || null;
     const curStep = cur && Number.isFinite(Number(cur.step)) ? Math.max(0, Math.min(Number(cur.step), INTERVALS.length - 1)) : 0;
-    const entry = ENTRIES.find((x) => x.id === id);
+    const entry = findEntryForQuiz(id);
     const oldNext = cur && cur.next ? cur.next : addDays((entry && entry.date) || today, INTERVALS[0]);
     const prev = cur ? { step: cur.step, last: cur.last, next: cur.next } : null;
     let nextStep = curStep, nextDate = today, wasDue = oldNext <= today;
@@ -3551,6 +3593,7 @@
     const map = new Map();
     ENTRIES.forEach((e) => {
       const s = subjectOf(e);
+      if (isPrepSubject({ subject: s })) return;
       if (!map.has(s)) map.set(s, { subject: s, last: '' });
       const r = state.reviews[e.id];
       const dt = r ? String(r.doneOn || r.last || '') : '';
@@ -3568,13 +3611,11 @@
       if (!b.last) return 1;
       return a.last.localeCompare(b.last);
     });
-    const two = arr.slice(0, 2);
-    if (!two.length) return '';
-    const text = two.map((it) => it.days == null
-      ? '还没复习过《' + subjectMeta(it.subject, '').title + '》'
-      : '你已经 ' + it.days + ' 天没碰《' + subjectMeta(it.subject, '').title + '》了').join('；');
-    const btns = two.map((it) => '<a class="q-bias-btn" href="' + hashWith('/quest', { mode: 'random', subject: it.subject, count: 3, seed: 'b' + it.days }) + '">抽 3 张看看</a>').join('');
-    return '<div class="q-bias-bar"><span>📌 ' + esc(text) + '</span><span class="q-bias-btns">' + btns + '</span></div>';
+    const one = arr.slice(0, 1)[0];
+    if (!one) return '';
+    const subjTitle = subjectMeta(one.subject, '').title;
+    const text = one.days == null ? '还没系统复习过《' + subjTitle + '》' : '你有一阵子没翻《' + subjTitle + '》了（' + one.days + ' 天）';
+    return '<div class="q-bias-bar"><span>📌 ' + esc(text) + '，随手抽 3 张热热身？</span><span class="q-bias-btns"><a class="q-bias-btn" href="' + hashWith('/quest', { mode: 'random', subject: one.subject, count: 3, seed: 'b' + one.days }) + '">抽 3 张《' + esc(subjTitle) + '》→</a></span></div>';
   }
 
   function makeupPromptHtml() {
@@ -3666,6 +3707,1163 @@
   }
 
   /* ---------------- 闯关会话构建与视图 ---------------- */
+  /* ---------------- 速记收件箱核心：本地文字 + IndexedDB 图片 + 无依赖 ZIP 打包 ---------------- */
+  const INBOX_LS_KEY = 'kb_inbox_v1';
+  const INBOX_SUBJ_KEY = 'kb_inbox_subj_v1';
+  const CUSTOM_QUIZ_SS_KEY = 'kb_custom_quiz_ids_v1';
+  const RADAR_FAV_KEY = 'kb_radar_fav_v1';
+  const RADAR_STATS_KEY = 'kb_radar_stats_open_v1';
+  const INBOX_PLACEHOLDER_IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="90"><rect width="100%" height="100%" rx="10" fill="#f7efe2"/><text x="320" y="52" text-anchor="middle" fill="#a38d74" font-size="20" font-family="KaiTi,serif">题目图片加载中…</text></svg>');
+
+  function copyTextSafe(text) {
+    const txt = String(text == null ? '' : text);
+    const legacy = () => new Promise((resolve) => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = txt;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        ta.remove();
+        resolve(ok);
+      } catch (e) { resolve(false); }
+    });
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(txt).then(() => true).catch(() => legacy());
+    }
+    return legacy();
+  }
+
+  let inboxMem = null;
+  function inboxItems() {
+    if (inboxMem) return inboxMem;
+    try {
+      const arr = JSON.parse(localStorage.getItem(INBOX_LS_KEY) || '[]');
+      inboxMem = Array.isArray(arr) ? arr.filter((x) => x && x.id) : [];
+    } catch (e) { inboxMem = []; }
+    return inboxMem;
+  }
+  function saveInboxItems() {
+    try { localStorage.setItem(INBOX_LS_KEY, JSON.stringify(inboxItems())); } catch (e) { /* ignore */ }
+  }
+  function inboxActiveItems() { return inboxItems().filter((it) => !it.archived); }
+
+  let idbPromise = null;
+  function inboxIdb() {
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise((resolve, reject) => {
+      try {
+        const req = indexedDB.open('kb_inbox_imgs_v1', 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('imgs')) db.createObjectStore('imgs');
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      } catch (e) { reject(e); }
+    });
+    return idbPromise;
+  }
+  function inboxIdbRun(mode, fn) {
+    return inboxIdb().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction('imgs', mode);
+      const store = tx.objectStore('imgs');
+      const out = fn(store);
+      tx.oncomplete = () => resolve(out && out.result !== undefined ? out.result : undefined);
+      tx.onerror = () => reject(tx.error);
+    }));
+  }
+  function idbPutImg(key, dataUrl) {
+    return inboxIdb().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction('imgs', 'readwrite');
+      tx.objectStore('imgs').put(dataUrl, key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    })).catch(() => false);
+  }
+  function idbGetImg(key) {
+    return inboxIdb().then((db) => new Promise((resolve, reject) => {
+      const req = db.transaction('imgs', 'readonly').objectStore('imgs').get(key);
+      req.onsuccess = () => resolve(req.result || '');
+      req.onerror = () => reject(req.error);
+    })).catch(() => '');
+  }
+  function idbDelImg(key) {
+    return inboxIdbRun('readwrite', (s) => s.delete(key)).then(() => true).catch(() => false);
+  }
+
+  const inboxImgData = {};
+  let inboxWarming = null;
+  function inboxWarmImages() {
+    if (inboxWarming) return inboxWarming;
+    const keys = [];
+    inboxItems().forEach((it) => (it.imgKeys || []).forEach((k) => { if (!keys.includes(k)) keys.push(k); }));
+    inboxWarming = Promise.all(keys.map((k) => (inboxImgData[k] ? Promise.resolve(inboxImgData[k]) : idbGetImg(k).then((d) => { if (d) inboxImgData[k] = d; return d; })))).then(() => {
+      hydrateInboxImgs(document);
+      return true;
+    });
+    return inboxWarming;
+  }
+
+  function hydrateInboxImgs(root) {
+    const box = root || document;
+    if (!box || !box.querySelectorAll) return;
+    $$('img[data-inbox-key]', box).forEach((img) => {
+      const k = img.getAttribute('data-inbox-key');
+      if (inboxImgData[k] && img.getAttribute('src') !== inboxImgData[k]) {
+        img.setAttribute('src', inboxImgData[k]);
+      }
+    });
+  }
+
+  function compressInboxFile(file) {
+    return new Promise((resolve) => {
+      if (!file || !/^image\//.test(file.type || '')) { resolve(null); return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const maxSide = 1400;
+            let w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+            if (Math.max(w, h) > maxSide) {
+              const r = maxSide / Math.max(w, h);
+              w = Math.round(w * r); h = Math.round(h * r);
+            }
+            const cv = document.createElement('canvas');
+            cv.width = w; cv.height = h;
+            const ctx = cv.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            const dataUrl = cv.toDataURL('image/jpeg', 0.88);
+            const key = 'ig' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+            inboxImgData[key] = dataUrl;
+            resolve({ key: key, dataUrl: dataUrl });
+          } catch (e) { resolve(null); }
+        };
+        img.onerror = () => resolve(null);
+        img.src = reader.result;
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function inboxAsEntry(it) {
+    if (!it) return null;
+    return {
+      id: it.id,
+      title: it.title || String(it.question || '').slice(0, 24) || '未命名速记',
+      type: '题目',
+      subject: it.subject || '未分类',
+      domain: it.domain || '通用笔记',
+      chapter: '',
+      tags: ['错题速记'],
+      source: '错题速记箱',
+      date: it.date || todayStr(),
+      images: (it.imgKeys || []).map((k) => 'inboximg:' + k),
+      status: state.status[it.id] || '未掌握',
+      summary: String(it.question || '').slice(0, 80),
+      body: inboxBody(it),
+      raw: inboxBody(it),
+      file: '',
+      _inbox: true
+    };
+  }
+
+  function inboxBody(it) {
+    const ans = String(it.answer || '').trim();
+    let body = '## 题干\n' + String(it.question || it.title || '').trim();
+    body += '\n\n## 解析\n';
+    body += ans ? ans : '（这道速记还没写解析。你可以点「复制给 AI」把题目发给豆包让它一步步讲透，或者翻页去正式学习卡片找同类题。）';
+    body += '\n\n## 薄弱点\n- ' + (it.pitfall ? String(it.pitfall).trim() : '自测时卡壳的地方可补充记录在这里');
+    return body;
+  }
+
+  function findEntryForQuiz(id) {
+    const e = ENTRIES.find((x) => x.id === id);
+    if (e) return e;
+    const it = inboxItems().find((x) => x.id === id);
+    return it ? inboxAsEntry(it) : null;
+  }
+
+  function inboxReviewEntries() {
+    return inboxActiveItems().map((it) => inboxAsEntry(it));
+  }
+
+  function entryImgsHtml(e) {
+    return (e.images || []).filter((img) => !String(e.body || '').includes(img)).map((img) => {
+      if (String(img).indexOf('inboximg:') === 0) {
+        const k = String(img).slice(9);
+        const src = inboxImgData[k] || INBOX_PLACEHOLDER_IMG;
+        return '<figure class="entry-figure"><img class="entry-img" src="' + src + '" data-inbox-key="' + esc(k) + '" alt="' + esc(e.title) + ' 题目配图" data-zoom /></figure>';
+      }
+      return '<figure class="entry-figure"><img class="entry-img" src="' + esc(img) + '" alt="' + esc(e.title) + ' 配图" data-zoom loading="lazy" /></figure>';
+    }).join('');
+  }
+
+  function entryImgsHtmlRevealed(e) {
+    // 详情自测与速记一致：图片始终在题干区下方展示，不重复铺两遍
+    return entryImgsHtml(e);
+  }
+
+  /* ---------------- 无第三方库 ZIP（STORE 不压缩，支持中文文件名） ---------------- */
+  const CRC_TABLE = (function () {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[i] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(u8) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function base64ToU8(b64) {
+    const bin = atob(b64);
+    const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  }
+  function dataUrlToU8(dataUrl) {
+    const idx = String(dataUrl || '').indexOf('base64,');
+    return idx >= 0 ? base64ToU8(String(dataUrl).slice(idx + 7)) : new Uint8Array(0);
+  }
+  function buildStoreZip(files) {
+    const enc = new TextEncoder();
+    const chunks = [], central = [];
+    let offset = 0;
+    const now = new Date();
+    const dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
+    const dosDate = (((now.getFullYear() - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+
+    files.forEach((f) => {
+      const nameBytes = enc.encode(f.name);
+      const data = f.data instanceof Uint8Array ? f.data : enc.encode(String(f.data));
+      const crc = crc32(data);
+      const lh = new ArrayBuffer(30);
+      const lv = new DataView(lh);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, data.length, true);
+      lv.setUint32(22, data.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      chunks.push(new Uint8Array(lh), nameBytes, data);
+
+      const ch = new ArrayBuffer(46);
+      const cv = new DataView(ch);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, data.length, true);
+      cv.setUint32(24, data.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      central.push(new Uint8Array(ch), nameBytes);
+      offset += 30 + nameBytes.length + data.length;
+    });
+
+    const cdSize = central.reduce((s, u) => s + u.length, 0);
+    const eh = new ArrayBuffer(22);
+    const ev = new DataView(eh);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+    return new Blob(chunks.concat(central, [new Uint8Array(eh)]), { type: 'application/zip' });
+  }
+
+  const SUBJECT_PINYIN = {
+    '高等数学': 'gaoshu', '考研数学': 'gaoshu', '线性代数': 'xiandai', '概率论与数理统计': 'gailv',
+    '高频电子线路': 'gpdl', '自动控制原理': 'zdkz', '模拟电子技术': 'mndz', '数字电子技术': 'szdz',
+    '微机原理与接口技术': 'wjyl', '微机原理': 'wjyl', '数字信号处理': 'dsp', '信号与系统': 'signal',
+    '英语六级': 'english', '考研英语': 'english', 'FPGA': 'fpga', 'FPGA与数字逻辑': 'fpga'
+  };
+  function domainForSubject(subj) {
+    const s = String(subj || '');
+    if (s.indexOf('英语') >= 0 || s.indexOf('政治') >= 0) return '考研英语';
+    if (s.indexOf('数学') >= 0 && s.indexOf('初三') < 0) return '考研数学';
+    if (SUBJECT_ORDER.includes(s) || ['数字信号处理', '信号与系统', '微机原理', 'FPGA与数字逻辑'].includes(s)) return '大学课程';
+    return '通用笔记';
+  }
+  function assignFormalInboxId(subj, usedSet) {
+    const py = SUBJECT_PINYIN[subj] || 'note';
+    const d = todayStr().replace(/-/g, '');
+    let n = 1;
+    let id = '';
+    do {
+      id = 'm-' + py + '-' + d + '-' + pad2(n).padStart(3, '0');
+      n++;
+    } while (usedSet.has(id));
+    usedSet.add(id);
+    return id;
+  }
+
+  function buildInboxDraftMd(item, formalId, imgPaths) {
+    const subj = item.subject || '通用笔记';
+    const title = item.title || String(item.question || '').slice(0, 24);
+    const domain = domainForSubject(subj);
+    const fm = [
+      '---',
+      'id: ' + formalId,
+      'title: ' + String(title).replace(/[:#]/g, '：'),
+      'type: 题目',
+      'domain: ' + domain,
+      'subject: ' + subj,
+      'chapter: ""',
+      'tags: [错题速记]',
+      'source: 速记收件箱',
+      'date: ' + (item.date || todayStr()),
+      'images: [' + imgPaths.join(', ') + ']',
+      'status: ' + (state.status[item.id] || '未掌握'),
+      '---', ''
+    ].join('\n');
+    const body = [
+      '## 题干',
+      String(item.question || item.title || '').trim(),
+      '',
+      '## 解析',
+      item.answer && item.answer.trim() ? ('参考答案/思路（来自速记草稿）：' + item.answer.trim() + '\n\n【请 AI 在此基础上核对并补全详细逐步推导，先给答案再一步步推，公式不跳步】') : '【请 AI 补全解析：先给答案/结论，再一步步推导，公式不跳步】',
+      '',
+      '## 薄弱点',
+      '- ' + (item.pitfall && item.pitfall.trim() ? item.pitfall.trim() : '【请 AI 补充这道题最容易卡住的点】'),
+      '',
+      '## 举一反三',
+      '### 变式 1：<考点>',
+      '【请 AI 补全一道变式题干与考点】',
+      '',
+      '<details><summary>提示与答案</summary>',
+      '',
+      '提示：【请 AI 补全提示】',
+      '答案：【请 AI 补全答案】',
+      '',
+      '</details>'
+    ].join('\n');
+    return fm + '\n' + body;
+  }
+
+  function inboxPromptText(item) {
+    return [
+      '请按我的知识库规范（AI_PROTOCOL.md 第 2 节）把下面这道速记错题整理成标准学习卡片：',
+      '1. 先给答案/结论，再按真实思考顺序一步步推导，公式用 $...$ 或 $$...$$，不跳步，用大白话讲透原理；',
+      '2. 补全「## 薄弱点」和「## 举一反三」（2 道变式，答案放在 <details> 里）；',
+      '3. 最后给出完整的 Markdown 草稿（含 frontmatter：id、title、type: 题目、domain、subject、chapter、tags、source、date、images、status: 未掌握）。',
+      '',
+      '科目：' + (item.subject || '未分类'),
+      '标题：' + (item.title || '（待拟）'),
+      '录入日期：' + (item.date || todayStr()),
+      (item.imgKeys && item.imgKeys.length) ? ('（这道题还有 ' + item.imgKeys.length + ' 张题目截图存在速记箱里，若图片里的字没写全我会把截图一并贴给你）') : '',
+      '',
+      '【题干】',
+      item.question || '',
+      (item.answer && item.answer.trim()) ? ('\n【我记录的参考答案/思路】\n' + item.answer.trim()) : '',
+      (item.pitfall && item.pitfall.trim()) ? ('\n【我当时的卡点】\n' + item.pitfall.trim()) : ''
+    ].filter((x) => x !== '').join('\n');
+  }
+
+  function inboxAllBriefText() {
+    return [
+      '我把知识库网页「错题速记箱」里的错题打包成了 zip（文件名：错题速记_' + todayStr() + '.zip），现在把它发给你，请你帮我正式入库：',
+      '1. 先读仓库根目录 AI_PROTOCOL.md（protocol_version 自检后按规范执行）；',
+      '2. 解压 zip：把 assets/questions/ 下的图片复制到仓库的 docs/assets/questions/；',
+      '3. 阅读「待整理速记/」下的每个 .md 草稿，补全里面的【请 AI 补全】部分（解析按真实思考顺序逐步推导、不跳步、先给答案；举一反三写 2 道变式并写好 details 提示与答案；核对标题、科目、章节 chapter 和 tags，id 若与现有卡片冲突就顺延序号保证全库唯一）；',
+      '4. 按 frontmatter 里的 domain 和 subject 把 md 放到正确目录（参考协议 §2.1，例如 content/考研数学/高数/ 或 content/大学课程/<科目>/），文件名用 <日期>-<短标题>.md；',
+      '5. 运行 tools/build.ps1 和 tools/check.ps1 确认全部通过（注意隐私红线：不要写入姓名学号或本机绝对路径），完成后告诉我这批卡片放进了哪些科目。'
+    ].join('\n');
+  }
+
+  function exportInboxZipPackage() {
+    const items = inboxActiveItems();
+    if (!items.length) { toast('速记箱里还没有未交付的速记，先记几道再打包吧'); return; }
+    // 先确保图片都已读入内存缓存，避免 zip 漏图
+    inboxWarmImages().then(() => {
+      const usedIds = new Set(ENTRIES.map((e) => e.id));
+      const files = [];
+      const doneIds = [];
+      items.slice().reverse().forEach((it) => {
+        const fid = assignFormalInboxId(it.subject, usedIds);
+        const imgPaths = [];
+        (it.imgKeys || []).forEach((k, i) => {
+          const dataUrl = inboxImgData[k];
+          if (dataUrl) {
+            const p = 'assets/questions/' + fid + '-' + (i + 1) + '.jpg';
+            imgPaths.push(p);
+            files.push({ name: p, data: dataUrlToU8(dataUrl) });
+          }
+        });
+        // frontmatter images 引用 assets/ 相对 docs 路径
+        const md = buildInboxDraftMd(it, fid, imgPaths);
+        const safeTitle = String(it.title || '速记').replace(/[\\/:*?"<>|\s]+/g, '').slice(0, 20) || '速记';
+        files.push({ name: '待整理速记/' + it.date + '-' + safeTitle + '-' + fid.slice(-3) + '.md', data: md });
+        doneIds.push(it.id);
+      });
+      files.push({ name: '整理说明（发给豆包）.md', data: inboxAllBriefText() });
+      const blob = buildStoreZip(files);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = '错题速记_' + todayStr() + '.zip';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
+
+      openModal({
+        title: '📦 速记整理包已生成并下载',
+        html: '<p>已把 <b>' + doneIds.length + '</b> 则速记按知识库标准模板打包成 <b>错题速记_' + todayStr() + '.zip</b>（含全部 Markdown 草稿与题目原图），保存在你的浏览器下载目录里。</p>' +
+          '<div class="inbox-export-steps"><b>接下来只要两步，交给豆包正式入库：</b><br/>① 到浏览器下载列表找到这个 zip，直接<b>拖进豆包对话框</b>；<br/>② 复制下面这段交代的话，和 zip 一起发出去：</div>' +
+          '<div class="inbox-brief-box" data-inbox-brief-preview>' + esc(inboxAllBriefText()) + '</div>' +
+          '<div style="margin-top:12px"><button type="button" class="btn btn-gold" data-inbox-copy-brief="1">📋 复制这段给豆包的话</button></div>',
+        confirmLabel: '我已发走，把这批从速记箱收起',
+        cancelLabel: '先留着不收起',
+        onAction: {
+          confirm: () => {
+            const setIds = new Set(doneIds);
+            inboxItems().forEach((it) => { if (setIds.has(it.id)) it.archived = true; });
+            saveInboxItems();
+            refreshInboxDom();
+            toast('已把这批收进「已交付」标签（原图保留，确认入库后可在已交付里删除草稿）', 3800);
+          }
+        }
+      });
+    });
+  }
+
+
+  /* ---------------- 遮解析原地自测 & 自选批次自测（全部复用现有星币账本与艾宾浩斯引擎） ---------------- */
+  function isPrepSubject(e) {
+    const s = String(((e && e.subject) || '') + '|' + ((e && e.domain) || ''));
+    return /初三|中考|高中物理|必修三|高考物理/.test(s);
+  }
+
+  function startCustomQuiz(ids, label) {
+    const seen = new Set();
+    const clean = [];
+    (ids || []).forEach((id) => {
+      if (id && !seen.has(id) && findEntryForQuiz(id)) { seen.add(id); clean.push(id); }
+    });
+    if (!clean.length) { toast('这里没有可自测的学习卡片'); return; }
+    try {
+      sessionStorage.setItem(CUSTOM_QUIZ_SS_KEY, JSON.stringify({ ids: clean, label: String(label || '自选卡片自测').slice(0, 24) }));
+    } catch (e) { /* ignore */ }
+    questSession = null;
+    go(hashWith('/quest', { mode: 'custom', seed: String(Date.now()) }));
+  }
+
+  function currentFilterEntries(params) {
+    const f = {
+      subject: params.get('subject') || '', chapter: params.get('chapter') || '',
+      type: params.get('type') || '', status: params.get('status') || '',
+      tag: params.get('tag') || '', weak: params.get('weak') || '',
+      q: (params.get('q') || '').trim()
+    };
+    return filteredEntries(f);
+  }
+
+  function askQuizCountForIds(ids, label) {
+    if (!ids.length) { toast('当前筛选下没有学习卡片，换个筛选条件试试'); return; }
+    if (ids.length <= 20) { startCustomQuiz(ids, label + '（' + ids.length + ' 张）'); return; }
+    openModal({
+      title: '这批一共有 ' + ids.length + ' 张，一次测多少？',
+      html: '<p>一次测太多容易疲劳，建议先抽 10～20 张集中突破。也可以全部按顺序过一遍。</p>' +
+        '<div class="row-actions" style="margin-top:14px;flex-wrap:wrap">' +
+          '<button type="button" class="btn btn-gold" data-quiz-pick-count="10">随机抽 10 张</button>' +
+          '<button type="button" class="btn btn-paper" data-quiz-pick-count="20">随机抽 20 张</button>' +
+        '</div>',
+      confirmLabel: '全部 ' + ids.length + ' 张按顺序测',
+      cancelLabel: '先不抽了',
+      onAction: {
+        confirm: () => startCustomQuiz(ids.slice(), label + '（共 ' + ids.length + ' 张）')
+      }
+    });
+    ui.pendingQuizPool = { ids: ids.slice(), label: label };
+  }
+
+  /* ---------------- 详情页原地「遮解析自测」 ---------------- */
+  function splitStemAndAnswer(body) {
+    const src = String(body || '');
+    const m = src.match(/\n##\s*(?:解析|答案|参考答案|解答|参考解析)\s*\n/);
+    if (m && m.index !== undefined) {
+      return { stem: src.slice(0, m.index).trim(), rest: src.slice(m.index).trim() };
+    }
+    const m2 = src.match(/^\s*##\s*(?:解析|答案)\s*\n/);
+    if (m2) return { stem: '', rest: src.slice(m2[0].length).trim() };
+    return { stem: '', rest: src };
+  }
+
+  function entryQuizMode(id) { return (ui.entryQuiz && ui.entryQuiz[id]) || ''; }
+
+  function entryDoneCardHtml(id) {
+    const g = ui.entryQuizResult && ui.entryQuizResult[id];
+    const nextId = nextDueEntryId(id);
+    return '<div class="eq-done-card"><span class="note-tape"></span>' +
+      '<div class="eq-done-title">' + (g && g.html ? g.html : '已记录这次自评') + '</div>' +
+      '<div class="row-actions eq-done-actions">' +
+        (nextId ? '<button type="button" class="btn btn-gold" data-entry-quiz-next="' + esc(nextId) + '">下一张待复习接着测 →</button>' : '<a class="btn btn-gold" href="#/entries">去挑下一组学习卡片 →</a>') +
+        '<button type="button" class="btn btn-paper btn-sm" data-entry-quiz="start">再测一遍这张</button>' +
+        '<button type="button" class="btn btn-paper btn-sm" data-entry-quiz="off">收起自测看全文</button>' +
+      '</div></div>';
+  }
+
+  function entryTopGradeBarHtml() {
+    return '<div class="eq-top-grade-bar">' +
+      '<div class="eq-tgb-txt"><b>对完答案，给自己打个分</b><span>点下方或按键盘 1 / 2 / 3</span></div>' +
+      '<div class="eq-tgb-btns">' +
+        '<button type="button" class="grade-btn grade-good eq-tgb-btn" data-entry-grade="good"><b>1 很顺</b><small>+10</small></button>' +
+        '<button type="button" class="grade-btn grade-mid eq-tgb-btn" data-entry-grade="mid"><b>2 有点模糊</b><small>+5</small></button>' +
+        '<button type="button" class="grade-btn grade-bad eq-tgb-btn" data-entry-grade="bad"><b>3 还是不会</b><small>+2</small></button>' +
+      '</div>' +
+      '<button type="button" class="eq-tgb-again" data-entry-quiz="start" title="再遮住解析测一遍">再遮一次</button>' +
+    '</div>';
+  }
+
+  function entryProseHtml(e) {
+    const mode = entryQuizMode(e.id);
+    const body = applyLocalPersonal(e.body);
+    if (mode === 'graded') {
+      return entryDoneCardHtml(e.id) + '<div class="prose">' + renderMarkdown(body) + '</div>' + entryImgsHtml(e);
+    }
+    if (!mode || mode === 'revealed') {
+      const topBar = mode === 'revealed' ? entryTopGradeBarHtml() : '';
+      return topBar + '<div class="prose">' + renderMarkdown(body) + '</div>' + entryImgsHtml(e);
+    }
+    // masked：只露题干，不露解析、薄弱点、举一反三和错因
+    const parts = splitStemAndAnswer(body);
+    let inner = '';
+    if (parts.stem) {
+      inner = '<div class="prose">' + renderMarkdown(parts.stem) + '</div>';
+    } else {
+      inner = '<div class="quest-recall-prompt"><div class="recall-icon recall-line-ico"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10 4.8 6.8 4.6 3.5 5.2v13.6c3.3-.6 6.5-.4 8.5 1.3 2-1.7 5.2-1.9 8.5-1.3V5.2c-3.3-.6-6.5-.4-8.5 1.3Z"/><path d="M12 6.5v13.6"/></svg></div><h3>先合上书本，自己说一遍</h3><p>围绕「<b>' + esc(e.title) + '</b>」：核心结论 / 公式是什么？适用条件是什么？最容易混淆的点在哪？</p></div>';
+    }
+    inner += entryImgsHtml(e);
+    inner += '<div class="quest-mask entry-mask-box"><b>解析、薄弱点与举一反三已遮住</b><span>先在草稿纸上把过程写完整（或把结论说出口），再揭开核对。</span>' +
+      '<div style="margin-top:14px"><button type="button" class="btn btn-gold" data-entry-quiz="reveal">对答案（空格键）</button></div></div>';
+    return inner;
+  }
+
+  function entryQuizBarHtml(id) {
+    const mode = entryQuizMode(id);
+    if (mode === 'graded') return '';
+    if (!mode) {
+      return '<div class="eq-start-strip"><span>想先自己试试？把解析盖住，做完再自评，自动记星币与复习日期。</span>' +
+        '<button type="button" class="btn btn-gold btn-sm" data-entry-quiz="start">遮住解析自测这张</button></div>';
+    }
+    if (mode === 'masked') {
+      return '<div class="eq-start-strip eq-masked-bar"><span>正在遮住解析 · 按空格键也能看答案</span><div class="row-actions" style="margin:0">' +
+        '<button type="button" class="btn btn-gold btn-sm" data-entry-quiz="reveal">对答案</button>' +
+        '<button type="button" class="btn btn-paper btn-sm" data-entry-quiz="off">退出自测看全文</button></div></div>';
+    }
+    if (mode === 'revealed') {
+      return '<div class="eq-grade-panel card"><p class="grade-hint">看完了再想一下：刚才自己独立做出来的程度如何？（点按钮或按 1 / 2 / 3 键，会同步记入复习进度）</p>' +
+        '<div class="quest-grade-btns">' +
+          '<button type="button" class="grade-btn grade-good" data-entry-grade="good"><b>① 很顺，记住了</b><small>正常推进复习间隔 · +10 星币</small></button>' +
+          '<button type="button" class="grade-btn grade-mid" data-entry-grade="mid"><b>② 有点模糊</b><small>缩短间隔巩固 · +5 星币</small></button>' +
+          '<button type="button" class="grade-btn grade-bad" data-entry-grade="bad"><b>③ 还是不会</b><small>标为复习中并排明天回看 · +2 星币</small></button>' +
+        '</div><div class="eq-sub-actions"><button type="button" class="btn btn-paper btn-sm" data-entry-quiz="start">重新遮住再测一遍</button></div></div>';
+    }
+    return '';
+  }
+
+  function nextDueEntryId(currentId) {
+    const today = todayStr();
+    const pool = ENTRIES.concat(inboxReviewEntries());
+    const due = pool.filter((e) => {
+      if (!e || e.id === currentId) return false;
+      const info = reviewRoundInfo(e);
+      return info.next <= today && !info.doneToday;
+    });
+    due.sort((a, b) => (isPrepSubject(a) ? 1 : 0) - (isPrepSubject(b) ? 1 : 0));
+    return due.length ? due[0].id : '';
+  }
+
+  function refreshEntryQuizDom() {
+    const path = parseHash().path;
+    if (!path.startsWith('/entry/')) return;
+    const id = decodeURIComponent(path.slice(7));
+    const e = findEntryForQuiz(id);
+    if (!e) return;
+    const wrap = $('#entry-prose-wrap');
+    const bar = $('#entry-quiz-bar');
+    if (wrap) { wrap.innerHTML = entryProseHtml(e); typeset(wrap); hydrateInboxImgs(wrap); }
+    if (bar) { bar.innerHTML = entryQuizBarHtml(id); }
+  }
+
+  function entryQuizAction(act) {
+    const path = parseHash().path;
+    if (!path.startsWith('/entry/')) return;
+    const id = decodeURIComponent(path.slice(7));
+    ui.entryQuiz = ui.entryQuiz || {};
+    if (act === 'off') {
+      delete ui.entryQuiz[id];
+      refreshEntryQuizDom();
+      return;
+    }
+    if (act === 'start') {
+      ui.entryQuiz[id] = 'masked';
+      refreshEntryQuizDom();
+      return;
+    }
+    if (act === 'reveal') {
+      if (ui.entryQuiz[id] !== 'masked') return;
+      ui.entryQuiz[id] = 'revealed';
+      refreshEntryQuizDom();
+      return;
+    }
+  }
+
+  function gradeEntryInPlace(id, grade) {
+    const e = findEntryForQuiz(id);
+    if (!e) return;
+    const today = todayStr();
+    const doneBefore = isCardDoneToday(id);
+    let res = null, nominal = 0, reason = '', html = '';
+    if (grade === 'good') {
+      if (!doneBefore) res = applyReviewProgress(id, 'good');
+      nominal = 10; reason = '自评「很顺，记住了」：' + e.title;
+    } else if (grade === 'mid') {
+      if (!doneBefore) res = applyReviewProgress(id, 'mid');
+      nominal = 5; reason = '自评「有点模糊」：' + e.title;
+    } else {
+      state.status[id] = '复习中';
+      saveState();
+      growth.weakWatch[id] = today;
+      res = applyReviewProgress(id, 'giveup');
+      nominal = 2; reason = '自评「还是不会」（诚实鼓励）：' + e.title;
+    }
+    const delta = awardCardPoints(id, nominal, reason);
+    checkGoalAwards();
+    checkBadges();
+    saveGrowth();
+    saveState();
+    ui.entryQuiz = ui.entryQuiz || {};
+    ui.entryQuizResult = ui.entryQuizResult || {};
+    ui.entryQuiz[id] = 'graded';
+    const nextStr = res && res.next ? res.next : ((state.reviews[id] && state.reviews[id].next) || '');
+    const tip = grade === 'good' ? '已标「记住了」' : (grade === 'mid' ? '已标「有点模糊」' : '已排明天优先回看并记入薄弱追踪');
+    html = '<b>自测已记入手帐：</b>' + esc(tip) + (nextStr ? (' · 下次回看 <b>' + esc(nextStr) + '</b>') : '') +
+      '<br/><span class="eq-earn-line">本次入账 +' + delta + ' 星币（当前余额 ' + growth.coins + '）' + (delta === 0 && nominal > 0 ? ' · 今天这张卡的最高星币已经给过啦，不重复发' : '') + '</span>';
+    ui.entryQuizResult[id] = { html: html, at: Date.now() };
+    refreshEntryQuizDom();
+    syncReviewDomForCard(id);
+    if (delta > 0) spawnFloatingStars('+' + delta + ' 星币');
+  }
+
+  /* ---------------- 错题速记箱页面与交互 ---------------- */
+  ui.inboxDraftImgs = ui.inboxDraftImgs || [];
+  ui.inboxSaving = false;
+
+  function inboxSubjectOptions(current) {
+    const subs = [];
+    SUBJECT_ORDER.forEach((s) => subs.push(s));
+    ENTRIES.forEach((e) => { const s = subjectOf(e); if (s && !subs.includes(s)) subs.push(s); });
+    if (current && !subs.includes(current)) subs.unshift(current);
+    return subs.map((s) => '<option value="' + esc(s) + '"' + (s === current ? ' selected' : '') + '>' + esc(subjectMeta(s, '').title) + '</option>').join('');
+  }
+
+  function draftImgsHtml() {
+    return ui.inboxDraftImgs.map((d, i) =>
+      '<div class="inbox-draft-thumb"><img src="' + d.dataUrl + '" alt="待保存题目图 ' + (i + 1) + '" /><button type="button" class="inbox-thumb-del" data-inbox-del-draft="' + esc(d.key) + '" aria-label="移除这张图">×</button></div>'
+    ).join('');
+  }
+
+  function renderDraftImgsDom() {
+    const box = $('#inbox-draft-imgs');
+    if (box) box.innerHTML = draftImgsHtml();
+  }
+
+  function addInboxImageFiles(files) {
+    const arr = Array.from(files || []).filter((f) => f && /^image\//.test(f.type || ''));
+    if (!arr.length) return;
+    Promise.all(arr.map((f) => compressInboxFile(f))).then((res) => {
+      let added = 0;
+      res.forEach((r) => {
+        if (r && ui.inboxDraftImgs.length < 12) { ui.inboxDraftImgs.push(r); added++; }
+      });
+      renderDraftImgsDom();
+      if (added) toast('已添加 ' + added + ' 张图片（先存在内存预览，点「存进速记箱」后写入本机图库）', 2600);
+    });
+  }
+
+  function saveInboxFromForm() {
+    if (ui.inboxSaving) return;
+    const qEl = $('#inbox-q'), tEl = $('#inbox-title'), aEl = $('#inbox-a'), pEl = $('#inbox-pit'), sEl = $('#inbox-subject');
+    const question = (qEl && qEl.value || '').trim();
+    const titleRaw = (tEl && tEl.value || '').trim();
+    const answer = (aEl && aEl.value || '').trim();
+    const pitfall = (pEl && pEl.value || '').trim();
+    const subject = (sEl && sEl.value) || SUBJECT_ORDER[0];
+    if (!question && !ui.inboxDraftImgs.length) {
+      toast('先写点题目文字，或者粘贴一张题目截图再保存吧～', 2800);
+      if (qEl) qEl.focus();
+      return;
+    }
+    ui.inboxSaving = true;
+    const drafts = ui.inboxDraftImgs.slice();
+    Promise.all(drafts.map((d) => idbPutImg(d.key, d.dataUrl))).then(() => {
+      const zhPart = question.replace(/\$\$[\s\S]+?\$\$|\$[^$\n]+\$/g, ' ').replace(/\s+/g, '').trim();
+      const formulaPart = question
+        .replace(/\$\$([\s\S]+?)\$\$|\$([^$\n]+)\$/g, (m, a, b) => {
+          const inner = (a || b || '').replace(/\\frac/g, '/').replace(/\\(?:sin|cos|tan|lim|ln|log)/g, (w) => w.slice(1)).replace(/\\to/g, '→').replace(/\\[a-zA-Z]+/g, '').replace(/[{}_]/g, '');
+          return inner.replace(/\s+/g, '');
+        })
+        .replace(/\s+/g, ' ').trim();
+      const titleSrc = zhPart.length >= 6 ? zhPart : (formulaPart || zhPart);
+      const autoTitle = titleSrc ? titleSrc.slice(0, 22) + (titleSrc.length > 22 ? '…' : '') : ('题目截图速记 ' + pad2(new Date().getHours()) + ':' + pad2(new Date().getMinutes()));
+      const item = {
+        id: 'inb_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+        title: titleRaw || autoTitle,
+        subject: subject,
+        domain: domainForSubject(subject),
+        question: question || '（见题目截图）',
+        answer: answer,
+        pitfall: pitfall,
+        imgKeys: drafts.map((d) => d.key),
+        date: todayStr(),
+        createdAt: Date.now(),
+        archived: false
+      };
+      inboxItems().unshift(item);
+      saveInboxItems();
+      try { localStorage.setItem(INBOX_SUBJ_KEY, subject); } catch (e) { /* ignore */ }
+      ui.inboxDraftImgs = [];
+      ui.inboxSaving = false;
+      refreshInboxDom();
+      const nq = $('#inbox-q');
+      if (nq) { try { nq.focus({ preventScroll: true }); } catch (e) { nq.focus(); } }
+      toast('✅ 已收进速记箱！今天它就会出现在「今日待复习」里，也能马上点「自测这张」', 3600);
+    }).catch(() => { ui.inboxSaving = false; toast('保存图片时遇到问题，请重试一次'); });
+  }
+
+  function refreshInboxDom() {
+    rerenderKeepScroll();
+    hydrateInboxImgs(document);
+  }
+
+  function deleteInboxItemById(id) {
+    const it = inboxItems().find((x) => x.id === id);
+    if (!it) return;
+    openModal({
+      title: '把这条速记删掉？',
+      text: '会同时删掉本地存的题目图片与复习草稿记录（不影响已经正式入库的学习卡片）。',
+      confirmLabel: '确认删除',
+      cancelLabel: '留着',
+      onAction: {
+        confirm: () => {
+          (it.imgKeys || []).forEach((k) => { idbDelImg(k); delete inboxImgData[k]; });
+          const list = inboxItems().filter((x) => x.id !== id);
+          inboxMem = list;
+          saveInboxItems();
+          delete state.reviews[id];
+          delete state.status[id];
+          saveState();
+          refreshInboxDom();
+          toast('已从速记箱移除');
+        }
+      }
+    });
+  }
+
+  function boxSwitchHtml(isInbox, activeCount) {
+    return '<div class="box-switch" role="navigation" aria-label="学习卡片与速记箱切换">' +
+      '<a class="box-switch-tab' + (isInbox ? '' : ' is-on') + '" href="#/entries">正式学习卡片</a>' +
+      '<a class="box-switch-tab' + (isInbox ? ' is-on' : '') + '" href="' + hashWith('/entries', { box: 'inbox' }) + '">错题速记箱 <em>' + activeCount + '</em></a>' +
+    '</div>';
+  }
+
+function trimMdKeepMath(text, maxLen) {
+    // 截断含 LaTeX 公式的文本，保证 $ 定界符始终成对、绝不露半截公式源码
+    const src = String(text || '')
+      .replace(/\$\$([\s\S]+?)\$\$/g, (m, inner) => '$' + String(inner || '').replace(/\s+/g, ' ').trim() + '$')
+      .replace(/\r?\n+/g, ' ').trim();
+    if (!src) return '';
+    const countDollar = (str) => {
+      const clean = str.replace(/\\\$/g, '');
+      let c = 0;
+      for (let i = 0; i < clean.length; i++) if (clean[i] === '$') c++;
+      return c;
+    };
+    let s = src;
+    if (countDollar(s) % 2 !== 0) {
+      // 原始文本本身有未闭合 $：砍掉最后一个未闭合 $ 起的内容
+      const ld = s.lastIndexOf('$');
+      s = ld > 0 ? s.slice(0, ld) : s;
+    }
+    if (s.length <= maxLen) return s;
+    const cut = s.slice(0, maxLen);
+    if (countDollar(cut) % 2 !== 0) {
+      // 截断处把一个 $...$ 切开了：退回到上一个完整闭合公式之后
+      const ld = cut.lastIndexOf('$');
+      const pd = ld > 0 ? cut.lastIndexOf('$', ld - 1) : -1;
+      const base = pd > 0 ? cut.slice(0, pd + 1) : (ld > 0 ? cut.slice(0, ld) : cut);
+      return base.trim() + '…';
+    }
+    return cut.trim() + '…';
+  }
+
+  function viewInbox(params) {
+    const showArchived = (params.get('done') || '') === '1';
+    const all = inboxItems();
+    const activeCount = all.filter((it) => !it.archived).length;
+    const archivedCount = all.length - activeCount;
+    const items = all.filter((it) => showArchived ? !!it.archived : !it.archived);
+    let lastSubj = SUBJECT_ORDER[0];
+    try { lastSubj = localStorage.getItem(INBOX_SUBJ_KEY) || lastSubj; } catch (e) { /* ignore */ }
+    const unmasteredIds = inboxActiveItems().filter((it) => effStatus(inboxAsEntry(it)) !== '已掌握').map((it) => it.id);
+
+    let html = '<div class="inbox-page">' +
+      '<div class="page-head"><div><h1>错题速记箱</h1><p class="page-sub">刚遇到的错题、疑问先随手记下来：当天就能进复习和自测；攒够一批打包给 AI，按规范正式入库。</p></div></div>';
+
+    html += boxSwitchHtml(true, activeCount);
+
+    // 录入便签本
+    html += '<form class="inbox-composer card" id="inbox-composer-form">' +
+      '<span class="rd-tape" aria-hidden="true"></span>' +
+      '<div class="inbox-composer-head"><h2>随手记一道</h2><span class="inbox-privacy-note">文字和图片只存在这台设备的浏览器里，不会自动上传</span></div>' +
+      '<div class="inbox-row-meta">' +
+        '<label class="inbox-field-sm"><span>科目</span><select id="inbox-subject">' + inboxSubjectOptions(lastSubj) + '</select></label>' +
+        '<label class="inbox-field-grow"><span>短标题（可不填，自动取题目开头）</span><input type="text" id="inbox-title" placeholder="例如：洛必达忘了验 0/0 条件" maxlength="60" /></label>' +
+      '</div>' +
+      '<label class="inbox-field-full"><span>题目 / 问题（支持写数学公式，也可直接 Ctrl+V 粘贴题目截图）</span>' +
+        '<textarea id="inbox-q" rows="4" placeholder="把卡住的题目写在这里…&#10;截图请尽量只截题目部分（别带上答案），这样自测时才不会剧透。"></textarea></label>' +
+      '<div class="inbox-imgs-row"><div class="inbox-draft-list" id="inbox-draft-imgs">' + draftImgsHtml() + '</div></div>' +
+      '<div class="inbox-row-two">' +
+        '<label class="inbox-field-grow"><span>参考答案 / 解析（可空，自测翻面后看）</span><textarea id="inbox-a" rows="2" placeholder="有答案就贴一下，没有就留空，之后让 AI 讲"></textarea></label>' +
+        '<label class="inbox-field-grow"><span>我卡在哪了？（可空，自测时会一起遮住）</span><input type="text" id="inbox-pit" placeholder="如：复合函数忘了看内层分段点" maxlength="80" /></label>' +
+      '</div>' +
+      '<div class="inbox-composer-foot">' +
+        '<div class="row-actions" style="margin:0"><input type="file" id="inbox-file-input" accept="image/*" multiple hidden />' +
+          '<button type="button" class="btn btn-paper btn-sm" data-inbox-pick-img="1">添加题目图</button>' +
+          '<span class="inbox-kbd-hint">输入框里按 Ctrl + Enter 也能直接保存</span></div>' +
+        '<button type="submit" class="btn btn-primary">存进速记箱</button>' +
+      '</div>' +
+    '</form>';
+
+    // 列表工具行
+    html += '<div class="inbox-list-head">' +
+      '<div class="inbox-filter-tabs">' +
+        '<a class="chip-btn' + (!showArchived ? ' active' : '') + '" href="' + hashWith('/entries', { box: 'inbox' }) + '">未交付 (' + activeCount + ')</a>' +
+        '<a class="chip-btn' + (showArchived ? ' active' : '') + '" href="' + hashWith('/entries', { box: 'inbox', done: 1 }) + '">已交付 (' + archivedCount + ')</a>' +
+      '</div>' +
+      '<div class="row-actions" style="margin:0">' +
+        (!showArchived && unmasteredIds.length ? '<button type="button" class="btn btn-gold btn-sm" data-inbox-quiz-all="1">自测未掌握速记 (' + unmasteredIds.length + ')</button>' : '') +
+        (!showArchived && activeCount ? '<button type="button" class="btn btn-berry btn-sm" data-inbox-export-zip="1">打包给 AI 正式入库</button>' : '') +
+      '</div>' +
+    '</div>';
+
+    if (!items.length) {
+      html += '<div class="empty card">' + (showArchived ? '还没有已交付收起的速记。打包发走后收起的速记会出现在这里，方便你核对后再清理。' : '速记箱空空的，把今天卡壳的那道题记上来吧 ✎') + '</div>';
+    } else {
+      html += '<div class="inbox-grid">' + items.map((it, i) => {
+        const pal = (i % 6) + 1;
+        const st = effStatus(inboxAsEntry(it));
+        const rev = state.reviews[it.id];
+        const doneToday = !!(rev && rev.doneOn === todayStr());
+        const tm = new Date(Number(it.createdAt) || Date.now());
+        const timeStr = (it.date || '') + ' ' + pad2(tm.getHours()) + ':' + pad2(tm.getMinutes());
+        const plainQ = trimMdKeepMath(String(it.question || ''), 140) || String(it.title || '');
+        const imgsPreview = (it.imgKeys || []).slice(0, 3).map((k) =>
+          '<img class="inbox-mini-img" src="' + (inboxImgData[k] || INBOX_PLACEHOLDER_IMG) + '" data-inbox-key="' + esc(k) + '" data-zoom alt="题目截图" />'
+        ).join('');
+        return '<article class="inbox-card card pal-' + pal + (it.archived ? ' is-archived' : '') + '">' +
+          '<span class="entry-tape" aria-hidden="true"></span>' +
+          '<div class="entry-card-top"><span class="entry-subject">' + esc(subjectMeta(it.subject, '').title) + '</span>' +
+            '<span class="status-pill st-' + statusClass(st) + '">' + esc(st) + '</span>' +
+            (doneToday ? '<span class="inbox-done-mini">今日已复习 ✓</span>' : '') + '</div>' +
+          '<h3>' + esc(it.title || '未命名速记') + '</h3>' +
+          '<div class="inbox-q-preview prose inbox-brief-md">' + renderMarkdown(plainQ) + '</div>' +
+          (imgsPreview ? '<div class="inbox-thumb-strip">' + imgsPreview + '</div>' : '') +
+          (it.pitfall ? '<div class="inbox-pit-tag">卡点：' + esc(it.pitfall) + '</div>' : '') +
+          (it.answer ? '<details class="inbox-ans"><summary>看参考答案/解析</summary><div class="prose">' + renderMarkdown(it.answer) + '</div></details>' : '') +
+          '<div class="inbox-card-meta">记于 ' + esc(timeStr) + ' · 点下方「自测这张」立即遮答案自测</div>' +
+          '<div class="inbox-card-actions">' +
+            '<button type="button" class="btn btn-gold btn-sm" data-inbox-quiz-one="' + esc(it.id) + '">自测这张</button>' +
+            '<button type="button" class="btn btn-paper btn-sm" data-inbox-copy="' + esc(it.id) + '">复制给 AI</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-inbox-archive="' + esc(it.id) + '">' + (it.archived ? '恢复到速记箱' : '标记已交付') + '</button>' +
+            '<button type="button" class="inbox-del-link" data-inbox-del="' + esc(it.id) + '">删除</button>' +
+          '</div>' +
+        '</article>';
+      }).join('') + '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+
+  /* ---------------- 风向雷达：收藏快照、一键复制追问、近 30 天风向统计 ---------------- */
+  const radarItemCacheByKey = {};
+
+  function loadRadarFavMap() {
+    try {
+      const m = JSON.parse(localStorage.getItem(RADAR_FAV_KEY) || '{}');
+      return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+    } catch (e) { return {}; }
+  }
+  function saveRadarFavMap(m) {
+    try { localStorage.setItem(RADAR_FAV_KEY, JSON.stringify(m)); } catch (e) { /* ignore */ }
+  }
+  function radarFavCount() { return Object.keys(loadRadarFavMap()).length; }
+
+  function radarOneCardHtml(it, idx, key, sourceTag, noLead) {
+    const cls = radarTagCls(it.tag);
+    const isLead = (!noLead && idx === 0) || cls === 'job';
+    radarItemCacheByKey[key] = { it: it, sourceTag: sourceTag || '' };
+    const favMap = loadRadarFavMap();
+    const isFav = !!favMap[key];
+    let inner = '';
+    if (Array.isArray(it.points) && it.points.length) {
+      const circled = ['①', '②', '③', '④', '⑤', '⑥'];
+      inner += '<div class="rd-points">' + it.points.map((p, pi) =>
+        '<div class="rd-point"><b>' + esc(circled[pi] || (pi + 1) + '.') + ' ' + esc(p.k || '') + '</b><p>' + esc(p.v || '') + '</p></div>'
+      ).join('') + '</div>';
+    }
+    if (it.text) {
+      String(it.text).split(/\n+/).map((s) => s.trim()).filter(Boolean).forEach((para) => {
+        inner += '<p class="rd-text">' + esc(para) + '</p>';
+      });
+    }
+    inner += radarUrlsHtml(it.urls);
+    inner += '<div class="rd-note-tools">' +
+      '<button type="button" class="rd-mini-btn' + (isFav ? ' is-fav' : '') + '" data-radar-fav="' + esc(key) + '" aria-pressed="' + (isFav ? 'true' : 'false') + '">' + (isFav ? '★ 已收藏' : '☆ 收藏') + '</button>' +
+      '<button type="button" class="rd-mini-btn" data-radar-ask="' + esc(key) + '">复制追问</button>' +
+    '</div>';
+    return '<article class="rd-note rd-c-' + cls + (isLead ? ' rd-note-lead' : '') + '" data-radar-note="' + idx + '">' +
+      '<span class="rd-tape" aria-hidden="true"></span>' +
+      '<div class="rd-note-head"><span class="rd-tag">' + esc(it.tag || '精选') + '</span><span class="rd-idx">' + (idx + 1) + '</span></div>' +
+      (it.title ? '<h3 class="rd-title">' + esc(it.title) + '</h3>' : '') +
+      inner +
+      '</article>';
+  }
+
+  function syncRadarFavDom() {
+    const favMap = loadRadarFavMap();
+    $$('[data-radar-fav]').forEach((btn) => {
+      const k = btn.getAttribute('data-radar-fav');
+      const on = !!favMap[k];
+      btn.classList.toggle('is-fav', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.textContent = on ? '★ 已收藏' : '☆ 收藏';
+    });
+    $$('[data-radar-fav-count]').forEach((el) => { el.textContent = String(Object.keys(favMap).length); });
+    const link = $('[data-radar-fav-link]');
+    if (link) {
+      const cnt = Object.keys(favMap).length;
+      const inFav = parseHash().params.get('view') === 'fav';
+      link.textContent = inFav ? '返回最新简报' : (cnt ? ('我的收藏 (' + cnt + ')') : '我的收藏');
+    }
+  }
+
+  function findRadarItemContextByKey(key) {
+    if (radarItemCacheByKey[key]) return radarItemCacheByKey[key];
+    const favMap = loadRadarFavMap();
+    if (favMap[key] && favMap[key].item) {
+      return { it: favMap[key].item, sourceTag: '收藏于 ' + (favMap[key].date || '') + ' 简报' };
+    }
+    const days = radarData().days;
+    for (const d of days) {
+      const list = Array.isArray(d.items) ? d.items : [];
+      for (let i = 0; i < list.length; i++) {
+        if (d.date + '#' + i === key) return { it: list[i], sourceTag: d.date + ' 简报' };
+      }
+    }
+    return null;
+  }
+
+  function toggleRadarFav(key) {
+    const favMap = loadRadarFavMap();
+    if (favMap[key]) {
+      delete favMap[key];
+      saveRadarFavMap(favMap);
+      syncRadarFavDom();
+      toast('已取消收藏');
+      if (parseHash().params.get('view') === 'fav') rerenderKeepScroll();
+      return;
+    }
+    const ctx = findRadarItemContextByKey(key);
+    if (!ctx || !ctx.it) { toast('找不到这条简报内容了，稍后再试'); return; }
+    const snap = JSON.parse(JSON.stringify(ctx.it));
+    favMap[key] = { item: snap, date: key.split('#')[0], trendTitle: ctx.sourceTag || '', savedAt: Date.now() };
+    saveRadarFavMap(favMap);
+    syncRadarFavDom();
+    toast('⭐ 已收藏！存的是独立快照，30 天后往期简报更新也不丢');
+  }
+
+  function copyRadarAskPrompt(key) {
+    const ctx = findRadarItemContextByKey(key);
+    if (!ctx || !ctx.it) { toast('找不到这条简报内容了'); return; }
+    const it = ctx.it;
+    const urls = (it.urls || []).map((u) => u.label ? (u.label + ' ' + u.url) : u.url).filter(Boolean);
+    const pointLines = Array.isArray(it.points) ? it.points.map((p) => p.k + '：' + p.v).join('\n') : '';
+    const lines = [
+      '请帮我深挖一下「每日风向雷达」里的这条简报，结合我的个人情况讲透：',
+      '我的背景：湖南师范大学电子信息科学技术专业大三在读，正在复习考研数学、数模电、高频电子线路、自动控制原理、微机原理，同时在学 STM32/嵌入式 和 FPGA（Verilog），准备考电子信息专硕，关注 IC设计 / 嵌入式 / FPGA / 板级硬件 / AI 硬件等就业方向的选择。',
+      '',
+      '【简报栏目】' + (it.tag || '精选') + '（来源：' + (ctx.sourceTag || key) + '）',
+      '【简报标题】' + (it.title || ''),
+      (pointLines ? '【简报要点】\n' + pointLines + '\n' : '') + (it.text ? '【简报正文】\n' + it.text + '\n' : ''),
+      urls.length ? '【来源链接】\n' + urls.join('\n') + '\n' : '',
+      '请直接按下面 4 个小标题回答，全程大白话，英文缩写首次出现用大白话括号解释，总共控制在 500 字以内：',
+      '1. 到底发生了什么：用人话把这件事的核心讲清楚，背后最硬的 1～2 个技术原理是什么（如果有必要请联网核实最新进展）；',
+      '2. 和我学的课有什么关系：对应我正在学的哪门课的哪一节知识，帮我建立课本知识和产业热点的连接；',
+      '3. 对就业风向的真实影响：主要利好或冲击哪条就业线（IC设计/嵌入式/FPGA/板级硬件/AI等），企业招人看重的技能会怎么变（标明哪些是事实、哪些是你的趋势判断）；',
+      '4. 我该不该为它花时间：结合我大三还要考研的精力，给我一句干脆的行动建议（现在就学 / 考研后学 / 只需了解风向即可）和理由。'
+    ];
+    copyTextSafe(lines.join('\n')).then((ok) => {
+      toast(ok ? '✅ 已复制追问提示词！打开豆包对话框直接 Ctrl+V 发送即可' : '自动复制被浏览器拦了，请再点一次试试', ok ? 3200 : 3000);
+    });
+  }
+
+  function radarStatsCardHtml() {
+    let open = true;
+    try { open = localStorage.getItem(RADAR_STATS_KEY) !== '0'; } catch (e) { /* ignore */ }
+    if (!open) {
+      return '<div class="rd-stats-mini card"><span>风向趋势统计 · 自动汇总近 30 天栏目配比与就业细分方向热度</span>' +
+        '<button type="button" class="btn btn-paper btn-sm" data-radar-stats-toggle="1">展开统计 ↓</button></div>';
+    }
+
+    const days = radarData().days.slice(0, 30);
+    const buckets = [
+      { key: 'job', name: '就业风向', color: '#c9834b', n: 0 },
+      { key: 'ai', name: 'AI 前沿', color: '#b86e68', n: 0 },
+      { key: 'chip', name: '芯片与电子', color: '#6d8798', n: 0 },
+      { key: 'gh', name: 'GitHub 飙升', color: '#b8974a', n: 0 },
+      { key: 'sci', name: '科学与其他', color: '#8d7a96', n: 0 }
+    ];
+    const bucketByKey = {};
+    buckets.forEach((b) => { bucketByKey[b.key] = b; });
+
+    const dirRules = [
+      { name: 'IC 设计 / 验证', re: /IC设计|IC验证|数字IC|模拟IC|芯片设计|集成电路|流片|UVM|RTL设计|后端设计|版图设计|\bIC\b/i, n: 0 },
+      { name: 'FPGA / 逻辑硬件', re: /FPGA|Verilog|逻辑设计|时序约束|高速接口|SerDes/i, n: 0 },
+      { name: '嵌入式 / 单片机', re: /嵌入式|单片机|STM32|\bMCU\b|Linux|驱动开发|BSP|固件|物联网|RTOS/i, n: 0 },
+      { name: '机器人 / 车载智驾', re: /具身|机器人|智能驾驶|自动驾驶|车载|智驾|运动控制|伺服/i, n: 0 },
+      { name: 'AI 算法 / 推理算力', re: /\bAI\b|大模型|人工智能|推理部署|算力|\bGPU\b|算法岗|机器学习|深度学习/i, n: 0 },
+      { name: '射频 / 通信基带', re: /射频|天线|毫米波|通信|基带|6G|5G|卫星|微波/i, n: 0 },
+      { name: '半导体设备 / 测试', re: /半导体设备|光刻|刻蚀|晶圆|封装测试|封测|测试测量|ATE|测试工程师/i, n: 0 },
+      { name: '板级硬件 / 电源', re: /硬件工程师|板级|PCB|电源|功率器件|Layout|信号完整性/i, n: 0 }
+    ];
+
+    let totalItems = 0, jobItems = 0, otherJob = 0;
+    days.forEach((d) => {
+      const list = Array.isArray(d.items) ? d.items : [];
+      list.forEach((it) => {
+        totalItems++;
+        const cls = radarTagCls(it.tag);
+        (bucketByKey[cls] || bucketByKey.sci).n++;
+        if (cls === 'job') {
+          jobItems++;
+          const hay = (String(it.title || '') + ' ' + String(it.text || '') + ' ' + (Array.isArray(it.points) ? it.points.map((p) => p.v).join(' ') : ''));
+          let hit = null;
+          for (const r of dirRules) { if (r.re.test(hay)) { hit = r; break; } }
+          if (hit) hit.n++; else otherJob++;
+        }
+      });
+    });
+
+    const barSegs = buckets.filter((b) => b.n > 0).map((b) =>
+      '<span style="width:' + (totalItems ? (b.n / totalItems * 100).toFixed(2) : 0) + '%;background:' + b.color + '" title="' + b.name + ' ' + b.n + ' 则"></span>'
+    ).join('');
+
+    const legendHtml = buckets.map((b) =>
+      '<span class="rd-legend-item"><i style="background:' + b.color + '"></i>' + esc(b.name) + ' <b>' + b.n + '</b></span>'
+    ).join('');
+
+    const activeDirs = dirRules.filter((d) => d.n > 0).sort((a, b) => b.n - a.n);
+    const topDirs = activeDirs.slice(0, 5);
+    const maxDirN = topDirs.length ? topDirs[0].n : 1;
+    const dirsHtml = topDirs.length ? topDirs.map((d) =>
+      '<div class="rd-dir-row"><span class="rd-dir-name">' + esc(d.name) + '</span>' +
+        '<span class="rd-dir-track"><i style="width:' + Math.max(8, Math.round(d.n / maxDirN * 100)) + '%"></i></span>' +
+        '<b class="rd-dir-n">' + d.n + ' 次</b></div>'
+    ).join('') : '<p class="rd-stats-empty-note">还没有「就业风向」条目，积累后自动统计细分方向热度。</p>';
+
+    return '<section class="rd-stats-card card">' +
+      '<div class="rd-stats-head">' +
+        '<div><h2>风向观察窗 · 近 ' + days.length + ' 天</h2><p>按已推送简报自动汇总栏目比例与就业方向出现频次，帮你判断风口是不是总在同一个方向打转。</p></div>' +
+        '<button type="button" class="btn btn-paper btn-sm" data-radar-stats-toggle="1">收起 ↑</button>' +
+      '</div>' +
+      '<div class="rd-stats-grid">' +
+        '<div class="rd-stats-col"><h3>五栏目消息配比</h3>' +
+          '<div class="rd-bar-stack">' + barSegs + '</div>' +
+          '<div class="rd-legend-wrap">' + legendHtml + '</div>' +
+        '</div>' +
+        '<div class="rd-stats-col"><h3>就业细分方向 Top 5（共提 ' + jobItems + ' 次）</h3>' +
+          dirsHtml +
+        '</div>' +
+      '</div>' +
+      '<div class="rd-stats-foot">共统计 <b>' + days.length + '</b> 期、<b>' + totalItems + '</b> 则简报 · 就业方向已覆盖 <b>' + activeDirs.length + '</b> 个细分方向' +
+        (otherJob ? '（另有 ' + otherJob + ' 次归入交叉方向）' : '') +
+        ' · 同一则按最主要关键词归入 1 个主方向统计' +
+        (days.length < 3 ? '。<b>目前样本只有 ' + days.length + ' 期，推送积累一周后趋势参考价值更高</b>' : '') +
+      '</div>' +
+    '</section>';
+  }
+
+  function radarFavViewHtml() {
+    const favMap = loadRadarFavMap();
+    const keys = Object.keys(favMap).sort((a, b) => (favMap[b].savedAt || 0) - (favMap[a].savedAt || 0));
+    let html = '<div class="rd-not-latest rd-fav-banner"><span><b>我的收藏夹</b>（共 ' + keys.length + ' 则）· 这里存的是完整快照，往期简报清理后也会保留</span></div>';
+    if (!keys.length) {
+      return html + '<section class="rd-empty card"><span class="rd-tape"></span><h2>还没有收藏的简报</h2><p>看到对你选方向、做项目有用的风向消息，点卡片底部的「☆ 收藏」就会收进这里。</p></section>';
+    }
+    const cards = keys.map((k, idx) => {
+      const rec = favMap[k];
+      const it = rec.item || {};
+      // 用 index 作为序号展示，外层卡片显示来源日期小纸条
+      return '<div class="rd-fav-item-wrap"><div class="rd-fav-source-line">摘自 ' + esc(rec.date || '') + ' 简报 · 收藏于 ' + esc((new Date(rec.savedAt || Date.now())).toISOString().slice(0, 10)) + '</div>' +
+        radarOneCardHtml(it, idx, k, '摘自 ' + (rec.date || '') + ' 简报', true) + '</div>';
+    }).join('');
+    return html + '<div class="rd-grid rd-fav-grid">' + cards + '</div>';
+  }
+
+  /* ---------------- 电子书「AI 带读提问」 ---------------- */
+  function copyBookTutorPrompt(idx) {
+    const b = BOOKS[idx];
+    if (!b) { toast('找不到这份资料了'); return; }
+    const text = [
+      '请当我的《' + (b.subject || '专业课') + '》私人带读老师，带我精读这本资料：',
+      '书名/资料名：' + (b.title || '') + (b.group ? '（分类：' + b.group + '）' : ''),
+      '我要读的页码/小节：【在这里填页码，例如 P38～P42，或直接告诉你要问的定理/例题号】',
+      '',
+      '我目前的进度与基础：大三电子信息专业，正在按课程顺序复习' + (b.subject || '') + '，基础一般、有些前置概念会忘。',
+      '请按下面的方式带我读这一页（不要直接念一遍原文就完事）：',
+      '1. 先用大白话告诉我这一页到底在解决什么问题（为什么前面学的方法不够用了，才引出它）；',
+      '2. 逐个拆开这一页里的概念、符号和公式：每个符号代表什么物理/数学意义，公式每一步怎么推出来的不跳步（公式用 $...$ 或 $$...$$）；',
+      '3. 如果这一页是例题或电路图/框图：带我先自己判断思路入口，再一步步算/分析，讲清每个元件或每个条件的作用；',
+      '4. 指出这一页最容易考的 1 个点和最容易踩坑的 1 个误区；',
+      '5. 最后出 2 道简短的趁热打铁小练习（先只给题目，等我做完再对答案）。',
+      '提示：如果需要看书页原文，我会把对应页截图贴在后面发给你。'
+    ].join('\n');
+    copyTextSafe(text).then((ok) => {
+      toast(ok ? ('✅ 已复制《' + String(b.title).slice(0, 14) + '…》带读提示词！粘贴给豆包并填上页码即可') : '自动复制失败，请再点一次试试', 3600);
+    });
+  }
+
+
   let questSession = null;
 
   function buildSaverQueue() {
@@ -3704,6 +4902,13 @@
       queue = shuffleArr(usePool.map((e) => e.id)).slice(0, count);
       label = subject ? (subjectMeta(subject, '').title + ' · 抽考') : (weak ? '薄弱点抽考' : '随机抽题小测');
       extra.quizTotal = queue.length;
+    } else if (mode === 'custom') {
+      let saved = null;
+      try { saved = JSON.parse(sessionStorage.getItem(CUSTOM_QUIZ_SS_KEY) || 'null'); } catch (e) { saved = null; }
+      const rawIds = saved && Array.isArray(saved.ids) ? saved.ids : [];
+      queue = rawIds.map(String).filter((id) => !!findEntryForQuiz(id));
+      label = (saved && saved.label) || '自选卡片自测';
+      extra.quizTotal = queue.length;
     } else if (mode === 'due') {
       queue = sortTodayRows(ENTRIES.map((e) => ({ e: e, info: reviewRoundInfo(e) })).filter((r) => r.info.next <= todayStr() && !r.info.doneToday)).map((r) => r.e.id);
       label = '清旧账 · 到期复习';
@@ -3733,16 +4938,22 @@
     return questSession;
   }
 
-  function extractQuestionStem(body, summary) {
+    function extractQuestionStem(body, summary) {
     const src = String(body || '');
-    const m = src.match(/(^|\n)##\s*题干\s*\n([\s\S]*?)(?=\n##\s|\s*$)/);
-    if (m && m[2].trim()) return m[2].trim();
-    return '';
+    const m = src.match(/(?:^|\n)##\s*题干\s*\n([\s\S]*?)(?=\n##\s|$)/);
+    if (m && m[1].trim()) return m[1].trim();
+    // 兜底：没有规范「## 题干」时，截取第一个二级标题（解析/答案等）之前的正文
+    const cut = src.search(/\n##\s+/);
+    let head = cut > 0 ? src.slice(0, cut) : '';
+    head = head.replace(/^\s*##\s*[^\n]*\n/, '').trim();
+    if (head) return head;
+    return summary && !cut ? String(summary).trim() : '';
   }
 
   function questStageLabel(q, id) {
     if (q.mode === 'saver') return '5 分钟保底';
     if (q.mode === 'random') return '随机自测';
+    if (q.mode === 'custom') return q.label || '自选自测';
     return (q.stageMap && q.stageMap[id]) || q.label || '今日闯关';
   }
 
@@ -3812,7 +5023,7 @@
       return questSettlementHtml(q);
     }
     const id = q.queue[0];
-    const e = ENTRIES.find((x) => x.id === id);
+    const e = findEntryForQuiz(id);
     if (!e) { q.queue.shift(); if (!q.queue.length) q.finished = true; return questStageInnerHtml(q); }
     const idx = q.doneIds.length + q.gaveUpIds.length + 1;
     const total = Math.max(idx, q.initialLen || q.queue.length);
@@ -3835,7 +5046,7 @@
     } else {
       promptHtml = '<div class="prose quest-full-body">' + renderMarkdown(bodyHtml) + '</div>';
     }
-    const imgs = (e.images || []).filter((img) => !String(e.body || '').includes(img)).map((img) => '<figure class="entry-figure"><img class="entry-img" src="' + esc(img) + '" alt="' + esc(e.title) + ' 配图" data-zoom loading="lazy" /></figure>').join('');
+    const imgs = entryImgsHtml(e);
 
     return questProgressBar(q, label) +
       (q.notice ? '<div class="quest-inline-notice">' + esc(q.notice) + '</div>' : '') +
@@ -3872,6 +5083,7 @@
     const q = questSession;
     stage.innerHTML = questStageInnerHtml(q);
     typeset(stage);
+    hydrateInboxImgs(stage);
     const cardEl = $('.quest-card', stage);
     if (cardEl && !reduceMotion()) {
       const dx = animateDir === 'left' ? -22 : 22;
@@ -3891,7 +5103,7 @@
     const q = questSession;
     if (!q || q.finished || !q.flipped || !q.queue.length) return;
     const id = q.queue[0];
-    const entry = ENTRIES.find((e) => e.id === id);
+    const entry = findEntryForQuiz(id);
     if (!entry) { q.queue.shift(); renderQuestStage(); return; }
     const coinsBefore = growth.coins;
     const doneBefore = isCardDoneToday(id);
@@ -4405,7 +5617,7 @@
     else if (path === '/entries') html = viewEntries(params);
     else if (path.startsWith('/entry/')) {
       const id = decodeURIComponent(path.slice(7));
-      const entryObj = ENTRIES.find((x) => x.id === id);
+      const entryObj = findEntryForQuiz(id);
       uiCurrentHasPersonalPh = !!(entryObj && String(entryObj.body || '').indexOf('{{LOCAL_PERSONAL_INFO}}') >= 0);
       html = viewEntry(id);
     }
@@ -4423,7 +5635,7 @@
     else html = notFound(path);
 
     let softDone = false;
-    if (o.softFilter && prevLastPath === path && path === '/entries' && viewEl.querySelector('.entry-list') && viewEl.querySelector('form.toolbar')) {
+    if (o.softFilter && prevLastPath === path && path === '/entries' && params.get('box') !== 'inbox' && viewEl.querySelector('.entry-list') && viewEl.querySelector('form.toolbar')) {
       try {
         const tmp = document.createElement('div');
         tmp.innerHTML = html;
@@ -4490,6 +5702,8 @@
     const gs = $('#global-search-input');
     if (gs) gs.value = (path === '/entries') ? (params.get('q') || '') : '';
     document.title = pageTitle(path) + ' · 我的知识库';
+    const crumbTxt = $('#topbar-crumb-text');
+    if (crumbTxt) crumbTxt.textContent = path === '/' ? '今日手帐' : (pageTitle(path) || '我的知识库');
 
     lastPath = path;
     lastRenderedHash = location.hash;
@@ -4497,6 +5711,7 @@
     else if (path === '/entries' || path === '/weak' || path === '/review') ui.lastListHash = location.hash;
     if (path === '/map') ui.lastListHash = location.hash;
 
+    hydrateInboxImgs(viewEl);
     const p = typeset(viewEl);
     if (path === '/map') {
       initMapInteractions(viewEl);
@@ -4510,7 +5725,7 @@
   function listPageLabelForHash(h) {
     const hp = h.split('?')[0].replace(/^#/, '');
     if (hp === '/' || hp === '') return '← 返回首页';
-    if (hp === '/entries') return '← 返回学习卡片';
+    if (hp === '/entries') return /[?&]box=inbox(&|$)/.test(h) ? '← 返回错题速记箱' : '← 返回学习卡片';
     if (hp === '/weak') return '← 返回薄弱知识点';
     if (hp === '/review') return '← 返回复习计划';
     if (hp === '/map') return '← 返回知识导图';
@@ -4840,7 +6055,7 @@
 
   /* 复习列表「已复习 / 撤销」原地更新：划线、按钮、hero 计数、阶段条、闯关指挥台 */
   function syncReviewDomForCard(id, res) {
-    const entry = ENTRIES.find((x) => x.id === id);
+    const entry = findEntryForQuiz(id);
     const today = todayStr();
     const info = entry ? reviewRoundInfo(entry) : null;
     $$('[data-review-row="' + id + '"]').forEach((row) => {
@@ -4868,6 +6083,12 @@
     if (entry) {
       $$('[data-review-done="' + id + '"]').forEach((btn) => {
         const done = info.doneToday;
+        if (btn.hasAttribute('data-detail-review-btn')) {
+          btn.className = 'btn btn-paper btn-sm detail-review-btn' + (done ? ' is-done' : '');
+          btn.setAttribute('aria-label', done ? '撤销今天已复习' : '标记为今天已复习');
+          btn.innerHTML = done ? '<span class="btn-ico" aria-hidden="true">↺</span><span>今天已复习（点按撤销）</span>' : '<span class="btn-ico" aria-hidden="true">✓</span><span>标记今天已复习</span>';
+          return;
+        }
         btn.className = 'btn ' + (btn.closest('.review-row') ? 'btn-sm ' : '') + 'btn-review' + (done ? ' is-done' : '');
         btn.setAttribute('aria-label', done ? '撤销今日复习，恢复为待复习' : '标记为已复习');
         btn.innerHTML = done
@@ -4876,7 +6097,7 @@
       });
     }
     if (parseHash().path.startsWith('/entry/')) {
-      const eObj = ENTRIES.find((x) => x.id === decodeURIComponent(parseHash().path.slice(7)));
+      const eObj = findEntryForQuiz(decodeURIComponent(parseHash().path.slice(7)));
       if (eObj) {
         const rev = state.reviews[eObj.id];
         const doneT = !!(rev && rev.doneOn === today);
@@ -4884,12 +6105,12 @@
           ? (doneT ? '今天已复习 · 下次回看 ' + rev.next + '（再点「撤销」可恢复）' : '上次复习 ' + rev.last + ' · 下次回看 ' + rev.next)
           : ('录入于 ' + (eObj.date || '') + ' · 尚未复习');
         const ri = $('.review-info');
-        if (ri) ri.textContent = revText + ' · 文件：' + (eObj.file || '');
+        if (ri) ri.textContent = revText;
       }
     }
 
     // hero 计数与阶段条原地同步
-    const rowsAll = ENTRIES.map((e) => ({ e: e, info: reviewRoundInfo(e) }));
+    const rowsAll = ENTRIES.concat(inboxReviewEntries()).map((e) => ({ e: e, info: reviewRoundInfo(e) }));
     const todayRows = rowsAll.filter((r) => r.info.next <= today || (r.info.doneToday && r.info.wasDueToday));
     const pending = todayRows.filter((r) => !r.info.doneToday).length;
     const doneN = todayRows.length - pending;
@@ -4988,6 +6209,162 @@
       q.set('seed', String(Date.now()));
       go('#' + r.path + '?' + q.toString(), { force: true });
       handleRouteChange({ dir: 'none', keepScroll: true, noTransition: true });
+      return;
+    }
+
+    // ---- 2026-12-31 新增：详情自测 / 自选批次自测 / 速记箱 / 雷达收藏统计 / 电子书带读 ----
+    const hmMore = t.closest('[data-home-rev-more]');
+    if (hmMore) {
+      ev.preventDefault();
+      ui.homeRevOpen = !ui.homeRevOpen;
+      rerenderKeepScroll();
+      return;
+    }
+    const qFilterAll = t.closest('[data-quiz-filter-all]');
+    if (qFilterAll) {
+      ev.preventDefault();
+      const r = parseHash();
+      const ids = currentFilterEntries(r.params).map((e) => e.id);
+      askQuizCountForIds(ids, '筛选自测');
+      return;
+    }
+    const qFilterSample = t.closest('[data-quiz-filter-sample]');
+    if (qFilterSample) {
+      ev.preventDefault();
+      const r = parseHash();
+      const n = Number(qFilterSample.getAttribute('data-quiz-filter-sample')) || 10;
+      const ids = shuffleArr(currentFilterEntries(r.params).map((e) => e.id)).slice(0, n);
+      startCustomQuiz(ids, '筛选随机抽 ' + n + ' 张');
+      return;
+    }
+    const qPickCount = t.closest('[data-quiz-pick-count]');
+    if (qPickCount) {
+      ev.preventDefault();
+      const n = Number(qPickCount.getAttribute('data-quiz-pick-count')) || 10;
+      const pool = ui.pendingQuizPool || { ids: [], label: '随机自测' };
+      closeModal();
+      startCustomQuiz(shuffleArr(pool.ids).slice(0, n), pool.label + ' · 随机 ' + Math.min(n, pool.ids.length) + ' 张');
+      return;
+    }
+    const eqBtn = t.closest('[data-entry-quiz]');
+    if (eqBtn) {
+      ev.preventDefault();
+      entryQuizAction(eqBtn.getAttribute('data-entry-quiz'));
+      return;
+    }
+    const eqGrade = t.closest('[data-entry-grade]');
+    if (eqGrade) {
+      ev.preventDefault();
+      const p = parseHash().path;
+      if (p.startsWith('/entry/')) gradeEntryInPlace(decodeURIComponent(p.slice(7)), eqGrade.getAttribute('data-entry-grade'));
+      return;
+    }
+    const eqNext = t.closest('[data-entry-quiz-next]');
+    if (eqNext) {
+      ev.preventDefault();
+      const nid = eqNext.getAttribute('data-entry-quiz-next');
+      ui.entryQuiz = ui.entryQuiz || {};
+      ui.entryQuiz[nid] = 'masked';
+      go('#/entry/' + encodeURIComponent(nid));
+      return;
+    }
+    const inbPick = t.closest('[data-inbox-pick-img]');
+    if (inbPick) {
+      ev.preventDefault();
+      const fi = $('#inbox-file-input');
+      if (fi) fi.click();
+      return;
+    }
+    const inbDelDraft = t.closest('[data-inbox-del-draft]');
+    if (inbDelDraft) {
+      ev.preventDefault();
+      const k = inbDelDraft.getAttribute('data-inbox-del-draft');
+      ui.inboxDraftImgs = ui.inboxDraftImgs.filter((d) => d.key !== k);
+      renderDraftImgsDom();
+      return;
+    }
+    const inbQuizOne = t.closest('[data-inbox-quiz-one]');
+    if (inbQuizOne) {
+      ev.preventDefault();
+      startCustomQuiz([inbQuizOne.getAttribute('data-inbox-quiz-one')], '速记自测');
+      return;
+    }
+    const inbQuizAll = t.closest('[data-inbox-quiz-all]');
+    if (inbQuizAll) {
+      ev.preventDefault();
+      const ids = inboxActiveItems().filter((it) => effStatus(inboxAsEntry(it)) !== '已掌握').map((it) => it.id);
+      startCustomQuiz(ids.length ? ids : inboxActiveItems().map((it) => it.id), '错题速记自测');
+      return;
+    }
+    const inbCopy = t.closest('[data-inbox-copy]');
+    if (inbCopy) {
+      ev.preventDefault();
+      const id = inbCopy.getAttribute('data-inbox-copy');
+      const it = inboxItems().find((x) => x.id === id);
+      if (it) {
+        copyTextSafe(inboxPromptText(it)).then((ok) => {
+          const hasImg = !!(it.imgKeys && it.imgKeys.length);
+          toast(ok ? ('已复制题目提示词' + (hasImg ? '；这道题带截图，发给豆包时请把卡片上的截图也一并发过去' : '，去豆包直接粘贴发送吧')) : '自动复制失败，请重试', hasImg ? 4200 : 3000);
+        });
+      }
+      return;
+    }
+    const inbArch = t.closest('[data-inbox-archive]');
+    if (inbArch) {
+      ev.preventDefault();
+      const id = inbArch.getAttribute('data-inbox-archive');
+      const it = inboxItems().find((x) => x.id === id);
+      if (it) {
+        it.archived = !it.archived;
+        saveInboxItems();
+        refreshInboxDom();
+        toast(it.archived ? '已标为「已交付」并收进上方「已交付」标签，不会丢掉' : '已恢复到未交付速记列表');
+      }
+      return;
+    }
+    const inbDel = t.closest('[data-inbox-del]');
+    if (inbDel) {
+      ev.preventDefault();
+      deleteInboxItemById(inbDel.getAttribute('data-inbox-del'));
+      return;
+    }
+    if (t.closest('[data-inbox-export-zip]')) {
+      ev.preventDefault();
+      exportInboxZipPackage();
+      return;
+    }
+    if (t.closest('[data-inbox-copy-brief]')) {
+      ev.preventDefault();
+      copyTextSafe(inboxAllBriefText()).then((ok) => {
+        toast(ok ? '✅ 给豆包的话已复制！发完 zip 后直接粘贴发送即可' : '自动复制失败，请手动选中框内文字复制', 3400);
+      });
+      return;
+    }
+    const rdFav = t.closest('[data-radar-fav]');
+    if (rdFav) {
+      ev.preventDefault();
+      toggleRadarFav(rdFav.getAttribute('data-radar-fav'));
+      return;
+    }
+    const rdAsk = t.closest('[data-radar-ask]');
+    if (rdAsk) {
+      ev.preventDefault();
+      copyRadarAskPrompt(rdAsk.getAttribute('data-radar-ask'));
+      return;
+    }
+    if (t.closest('[data-radar-stats-toggle]')) {
+      ev.preventDefault();
+      let curOpen = true;
+      try { curOpen = localStorage.getItem(RADAR_STATS_KEY) !== '0'; } catch (e) { /* ignore */ }
+      try { localStorage.setItem(RADAR_STATS_KEY, curOpen ? '0' : '1'); } catch (e) { /* ignore */ }
+      rerenderKeepScroll();
+      return;
+    }
+    const bookAsk = t.closest('[data-book-ask]');
+    if (bookAsk) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      copyBookTutorPrompt(Number(bookAsk.getAttribute('data-book-ask')));
       return;
     }
 
@@ -5249,7 +6626,7 @@
       const s = stBtn.getAttribute('data-set-status');
       state.status[id] = s;
       saveState();
-      const e = ENTRIES.find((x) => x.id === id);
+      const e = findEntryForQuiz(id);
       const nowSt = effStatus(e || { id: id, status: s });
       $$('[data-set-status]').forEach((b) => {
         if (b.getAttribute('data-id') === id) b.classList.toggle('active', b.getAttribute('data-set-status') === nowSt);
@@ -5275,7 +6652,7 @@
       const box = $('#raw-box');
       if (box) {
         box.hidden = !box.hidden;
-        rawBtn.textContent = box.hidden ? '查看原文 .md' : '收起原文';
+        rawBtn.textContent = box.hidden ? '查看原文' : '收起原文';
       }
       return;
     }
@@ -5589,6 +6966,11 @@
       handleArchiveFileSelected(target.files && target.files[0]);
       return;
     }
+    if (target && target.id === 'inbox-file-input') {
+      addInboxImageFiles(target.files);
+      target.value = '';
+      return;
+    }
     const f = target && target.closest ? target.closest('select[data-filter]') : null;
     if (f) {
       const name = f.getAttribute('data-filter');
@@ -5620,6 +7002,24 @@
     if (el && el.matches && el.matches('[data-pomo-label]') && growth.pomodoro) {
       growth.pomodoro.label = el.value;
       saveGrowth();
+    }
+  });
+
+  document.addEventListener('paste', (ev) => {
+    const path = parseHash().path;
+    if (path !== '/entries' || parseHash().params.get('box') !== 'inbox') return;
+    const cd = ev.clipboardData;
+    if (!cd || !cd.items) return;
+    const files = [];
+    for (const item of Array.from(cd.items)) {
+      if (item.kind === 'file' && /^image\//.test(item.type || '')) {
+        const f = item.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length) {
+      ev.preventDefault();
+      addInboxImageFiles(files);
     }
   });
 
@@ -5676,6 +7076,12 @@
       return;
     }
 
+    if (form.id === 'inbox-composer-form') {
+      ev.preventDefault();
+      saveInboxFromForm();
+      return;
+    }
+
     if (form.matches('form[data-route-form]')) {
       ev.preventDefault();
       const key = form.getAttribute('data-route-form');
@@ -5712,6 +7118,39 @@
     }
 
     // 闯关页键盘快捷键：Space 翻面，1/2/3 自评（输入框与弹窗打开时不抢键）
+    // 速记录入：Ctrl + Enter 快捷保存
+    if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+      if (ev.target && ev.target.closest && ev.target.closest('#inbox-composer-form')) {
+        ev.preventDefault();
+        saveInboxFromForm();
+        return;
+      }
+    }
+
+    // 详情页原地自测快捷键：Space 揭开解析，1/2/3 自评（输入框、弹窗、看图打开时不抢键）
+    const kPath = parseHash().path;
+    if (kPath.startsWith('/entry/') && !$('#kb-modal-mask')) {
+      const lb = $('#lightbox');
+      if (!lb || lb.hidden) {
+        const targetEl = ev.target;
+        const typing = !!(targetEl && ((targetEl.closest && targetEl.closest('input, textarea, select, [contenteditable="true"]')) || targetEl.isContentEditable));
+        if (!typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+          const cid = decodeURIComponent(kPath.slice(7));
+          const qm = entryQuizMode(cid);
+          if ((ev.code === 'Space' || ev.key === ' ') && qm === 'masked') {
+            ev.preventDefault();
+            entryQuizAction('reveal');
+            return;
+          }
+          if (qm === 'revealed' && (ev.key === '1' || ev.key === '2' || ev.key === '3')) {
+            ev.preventDefault();
+            gradeEntryInPlace(cid, ev.key === '1' ? 'good' : (ev.key === '2' ? 'mid' : 'bad'));
+            return;
+          }
+        }
+      }
+    }
+
     if (parseHash().path !== '/quest' || !questSession || questSession.finished) return;
     if ($('#kb-modal-mask')) return;
     const isTypingEl = (el) => !!(el && ((el.closest && el.closest('input, textarea, select, [contenteditable="true"]')) || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable));
@@ -5777,7 +7216,7 @@
       if (justPoppedHash && justPoppedHash === curHash) { justPoppedHash = null; return; }
       justPoppedHash = null;
     }
-    let dir = dirFromState({ state: (history && history.state) || (ev && ev.state) });
+    let dir = ev && ev.type === 'hashchange' ? 'forward' : dirFromState({ state: (history && history.state) || (ev && ev.state) });
     if (dir === 'none') dir = ev && ev.type === 'popstate' ? 'none' : 'back';
     if (ev.state && typeof ev.state.kbIdx === 'number') histIdx = ev.state.kbIdx;
     else if (history.state && typeof history.state.kbIdx === 'number') histIdx = history.state.kbIdx;
@@ -5828,6 +7267,9 @@
     getEffectivePersonal: getEffectivePersonal,
     applyLocalPersonal: applyLocalPersonal,
     entriesList: () => ENTRIES.map(e => e.id),
+    inboxList: () => inboxItems().map((x) => Object.assign({}, x)),
+    inboxImgUrl: (k) => inboxImgData[k] || '',
+    radarFavMap: () => loadRadarFavMap(),
     mapVisibleIds: (key) => { const out = []; (function w(n) { out.push(n.id); if (n.expanded) (n.children || []).forEach(w); })(buildMapRootByKey(key)); return out; }
   };
 
@@ -5879,6 +7321,7 @@
 
     render({ transition: null, keepScroll: false });
     startBackgroundTimers();
+    inboxWarmImages();
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
