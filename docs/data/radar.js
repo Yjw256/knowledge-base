@@ -1,6 +1,6 @@
 /* 每日科技风向与电子就业雷达（由 tools/publish-radar.py 自动维护，请勿手改） */
 window.KB_RADAR = {
-  "updatedAt": "2026-12-30T23:30:21+08:00",
+  "updatedAt": "2026-12-30T23:33:36+08:00",
   "days": [
     {
       "date": "2026-12-30",
