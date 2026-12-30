@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>微机原理汇编语言练习题集 · 我的知识库</title>
+<link rel="stylesheet" href="../../../preview.css" />
+</head>
+<body>
+<div class="preview-bar">
+<a class="back" href="../../../../index.html#/files">← 返回复习讲义</a>
+<span class="ptitle">微机原理汇编语言练习题集</span>
+<a class="dl" href="../../../../files/%E5%A4%A7%E5%AD%A6%E8%AF%BE%E7%A8%8B/%E5%BE%AE%E6%9C%BA%E5%8E%9F%E7%90%86%E4%B8%8E%E6%8E%A5%E5%8F%A3%E6%8A%80%E6%9C%AF/%E5%BE%AE%E6%9C%BA%E5%8E%9F%E7%90%86%E6%B1%87%E7%BC%96%E8%AF%AD%E8%A8%80%E7%BB%83%E4%B9%A0%E9%A2%98%E9%9B%86.docx">下载 Word 原件</a>
+</div>
+<article class="preview-wrap">
+<ol type="1">
+<li><p>建立数据表，表中连续存放0~9的平方，查表计算某数字的平方，某数字的数值由按键输入。</p></li>
+<li><p>自定义5个无符号字节数据，将五个数按从大到小的顺序排列。</p></li>
+<li><p>编写程序，计算<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>W</mi><mo>−</mo><mo stretchy="false" form="prefix">(</mo><mi>X</mi><mo>*</mo><mi>Y</mi><mo>+</mo><mi>Z</mi><mo>−</mo><mn>100</mn><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mi>W</mi></mrow><annotation encoding="application/x-tex">(W - (X \ast Y + Z - 100))/W</annotation></semantics></math>,其中W，X，Y，Z均为16位无符号数，将商和余数以十进制形式显示在屏幕上。</p></li>
+<li><p>A、B、C中存有三个字节数据，编程完成如下处理:</p></li>
+</ol>
+<ol type="1">
+<li><p>若有一个或者两个数为0，则把三个数都清零；</p></li>
+<li><p>若三个数都不为0，则求和存放在D中；</p></li>
+<li><p>若三个数都为0，则将其都置1。</p></li>
+</ol>
+<ol start="5" type="1">
+<li><p>编写程序，将以STR1为首地址的字符串（以$结束）传送到以STR2为首地址的字节存储区，并且在屏幕上显示两个字符串。</p></li>
+<li><p>从偏移量DAT1开始存放10个带符号字节数据，找出最大值和最小值，分别存放在DMAX和DMIN单元中，并将最大值和最小值的序号显示在屏幕上。</p></li>
+<li><p>C语言代码如下，写出对应的汇编语言程序。</p>
+<p>int sum=0;</p>
+<p>int fac(int n)</p>
+<p>{</p>
+<p>if(n==0)</p>
+<p>return 1;</p>
+<p>else</p>
+<p>return n*fac(n-1);</p>
+<p>}</p>
+<p>int main( )</p>
+<p>{</p>
+<p>for(i=1;i&lt;=5; i++)</p>
+<p>{</p>
+<p>int tmp=fac(i);</p>
+<p>sum=sum+temp;</p>
+<p>}</p>
+<p>}</p></li>
+<li><p>已知X是单字节带符号数，编程实现以下表达式，结果Y以十进制形式在屏幕上显示。</p>
+<p>Y=
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo stretchy="true" form="prefix">{</mo><mtable><mtr><mtd columnalign="center" style="text-align: center"><mi>X</mi><mo>+</mo><mn>20</mn><mspace width="0.222em"></mspace><mspace width="0.222em"></mspace><mspace width="0.222em"></mspace><mspace width="0.222em"></mspace><mspace width="0.222em"></mspace><mi>X</mi><mo>≥</mo><mn>0</mn></mtd></mtr><mtr><mtd columnalign="center" style="text-align: center"><mo stretchy="false" form="prefix">|</mo><mi>X</mi><mo stretchy="false" form="prefix">|</mo><mspace width="0.222em"></mspace><mspace width="0.222em"></mspace><mspace width="0.222em"></mspace><mspace width="0.222em"></mspace><mspace width="0.222em"></mspace><mspace width="0.222em"></mspace><mi>X</mi><mo>&lt;</mo><mn>0</mn></mtd></mtr></mtable></mrow><mspace width="0.222em"></mspace></mrow><annotation encoding="application/x-tex">\left\{ \begin{matrix}
+X + 20\ \ \ \ \ X \geq 0 \\
+|X|\ \ \ \ \ \ X &lt; 0
+\end{matrix} \right.\ </annotation></semantics></math></p></li>
+<li><p>在缓冲区BUFF地址起有一字符串,其长度存于COUNT单元。要求删除其中所有的”A”字符，修改字符串长度并存回COUNT单元，将修改后的字符串存放在BUFF地址开始的单元中。</p></li>
+<li><p>编程求级数1<sup>2</sup>+2<sup>2</sup>+......N<sup>2</sup>的前N项，其中N不超过9，N的值由键盘输入。</p></li>
+</ol>
+
+</article>
+</body>
+</html>

@@ -1,0 +1,4300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>基于Farrow架构的32路并行重采样FPGA代码逐行详解 · 我的知识库</title>
+<link rel="stylesheet" href="../../../preview.css" />
+</head>
+<body>
+<div class="preview-bar">
+<a class="back" href="../../../../index.html#/files">← 返回复习讲义</a>
+<span class="ptitle">基于Farrow架构的32路并行重采样FPGA代码逐行详解</span>
+<a class="dl" href="../../../../files/%E5%A4%A7%E5%AD%A6%E8%AF%BE%E7%A8%8B/FPGA%E4%B8%8E%E6%95%B0%E5%AD%97%E9%80%BB%E8%BE%91/%E5%9F%BA%E4%BA%8EFarrow%E6%9E%B6%E6%9E%84%E7%9A%8432%E8%B7%AF%E5%B9%B6%E8%A1%8C%E9%87%8D%E9%87%87%E6%A0%B7FPGA%E4%BB%A3%E7%A0%81%E9%80%90%E8%A1%8C%E8%AF%A6%E8%A7%A3.docx">下载 Word 原件</a>
+</div>
+<article class="preview-wrap">
+<p><strong>基于 Farrow 架构的任意倍重采样</strong></p>
+<p><strong>FPGA 代码逐行详解</strong></p>
+<p>—— 结合袁明等《基于Farrow架构的任意倍重采样的FPGA设计与实现》</p>
+<p>《计算机测量与控制》2024, 32(10): 263-268</p>
+<p>工程：paper32_clean（xc7a200t-fbg484-3）</p>
+<p>覆盖 10 个 RTL 模块，共 648 行代码</p>
+<p>2026 年 11 月</p>
+<p><strong>目 录</strong></p>
+<p>第 1 章 文档说明与论文基准</p>
+<p>第 2 章 系统架构总览与论文模块对应</p>
+<p>第 3 章 farrow_paper32_timing_top.v —— 顶层验证边界（TB
+直接例化的最外层）</p>
+<p>第 4 章 farrow16_demo_core.v —— 32 路核心装配（论文图 5
+的顶层架构）</p>
+<p>第 5 章 farrow32_shift_filter_top.v —— 前端装配（移位寄存 +
+滤波阵列）</p>
+<p>第 6 章 shift_register_32x4.v —— 移位寄存：35 点滑动窗口（论文图
+6）</p>
+<p>第 7 章 farrow_lagrange_filter_bank_32.v ——
+立方拉格朗日系数阵列（论文式 8 的 A×B）</p>
+<p>第 8 章 farrow_coefficient_cache_32.v —— 滤波结果缓存：32 路
+FIFO（论文第 2 个模块）</p>
+<p>第 9 章 farrow_phase_32.v —— 相位累加与误差清零（论文式 13-15、图
+7、图 8）</p>
+<p>第 10 章 farrow_data_select_32.v —— 数据选择：32
+路区间对齐与选数（论文表 1、第 5 个模块）</p>
+<p>第 11 章 farrow_mac_32.v —— 乘和累加顶层：32 路并行（论文第 6
+个模块、图 9）</p>
+<p>第 12 章 farrow_horner_lane.v —— 单路霍纳乘加与精确除 6（论文式 8 的
+×C）</p>
+<p>第 13 章 论文对照总表、关键设计决策与复现结论</p>
+<p><strong>第 1 章 文档说明与论文基准</strong></p>
+<p><strong>1.1 本文档做什么</strong></p>
+<p>本文档对工程 paper32_clean 的全部 10 个 RTL
+源文件逐行解释：每一行代码做了什么、为什么这样写、对应论文的哪个公式或哪段描述。代码列保留原始缩进与大小写，行号与磁盘文件严格一致（已用脚本逐行校验，648
+行零缺失）。</p>
+<p>阅读顺序按数据流自上而下：顶层验证边界 → 32 路核心装配 → 前端移位寄存
+→ 拉格朗日系数阵列 → 32 路 FIFO 缓存 → 相位累加 → 数据选择 → 乘和累加 →
+单路霍纳流水线。这个顺序也是论文图 5 中数据从输入流到输出的顺序。</p>
+<p><strong>1.2 论文基准信息</strong></p>
+<p>论文：袁明，胡志臣，张延顺，武福存，朱硕鹏，蒋明明.
+基于Farrow架构的任意倍重采样的FPGA设计与实现[J]. 计算机测量与控制, 2024,
+32(10): 263-268.</p>
+<p>论文核心指标（全部摘自原文）：</p>
+<table>
+<colgroup>
+<col style="width: 21%" />
+<col style="width: 78%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: left;"><strong>项目</strong></th>
+<th style="text-align: left;"><strong>论文值</strong></th>
+</tr>
+<tr>
+<th style="text-align: left;">器件</th>
+<th style="text-align: left;">Xilinx xcku060-ffva1156-2-i（Kintex
+UltraScale）</th>
+</tr>
+<tr>
+<th style="text-align: left;">固定时钟</th>
+<th style="text-align: left;">187.5 MHz</th>
+</tr>
+<tr>
+<th style="text-align: left;">并行路数</th>
+<th style="text-align: left;">32 路</th>
+</tr>
+<tr>
+<th style="text-align: left;">插值核</th>
+<th style="text-align: left;">立方拉格朗日（n=3，需要 4
+个原始数据点）</th>
+</tr>
+<tr>
+<th style="text-align: left;">相位格式</th>
+<th style="text-align: left;">36 位 = 1 位溢出 a + 5 位整数 b + 30
+位小数 u</th>
+</tr>
+<tr>
+<th style="text-align: left;">量化公式</th>
+<th style="text-align: left;">R = ⌊r ×
+2^30⌋（原文注明实际存在向上取整）</th>
+</tr>
+<tr>
+<th style="text-align: left;">清零条件</th>
+<th style="text-align: left;">上一时钟 b31=31 且当前时刻 b0=0 →
+clear，相位重置为 0,R,2R,…,31R</th>
+</tr>
+<tr>
+<th style="text-align: left;">模块划分</th>
+<th style="text-align: left;">6 个：移位寄存与滤波 / 滤波结果缓存 /
+相位累加 / 读使能 / 数据选择 / 乘和累加</th>
+</tr>
+<tr>
+<th style="text-align: left;">采样率范围</th>
+<th style="text-align: left;">1 ksps ~ 6 Gsps（187.5 MHz × 32 = 6
+GS/s）</th>
+</tr>
+<tr>
+<th style="text-align: left;">实测用例 1</th>
+<th style="text-align: left;">1 ksps 等效输出，转换倍数
+6×10^6，R=0xB3</th>
+</tr>
+<tr>
+<th style="text-align: left;">实测用例 2</th>
+<th style="text-align: left;">6 Gsps 直通，R=0x40000000</th>
+</tr>
+<tr>
+<th style="text-align: left;">实测用例 3</th>
+<th style="text-align: left;">插值 2531.646 倍，R=0x678C0，输出频率
+2.3144 kHz</th>
+</tr>
+<tr>
+<th style="text-align: left;">资源占用</th>
+<th style="text-align: left;">论文未报告 LUT / FF / BRAM / DSP 数量</th>
+</tr>
+</thead>
+<tbody>
+</tbody>
+</table>
+<p>说明：论文未给出资源占用数据，因此“资源对比”不能作为复现判据；可对照的是算法、位宽、模块结构与功能行为。</p>
+<p><strong>1.3 论文六个模块与本工程文件对应关系</strong></p>
+<table>
+<colgroup>
+<col style="width: 18%" />
+<col style="width: 35%" />
+<col style="width: 45%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: left;"><strong>论文模块（图 5）</strong></th>
+<th style="text-align: left;"><strong>工程文件</strong></th>
+<th style="text-align: left;"><strong>说明</strong></th>
+</tr>
+<tr>
+<th style="text-align: left;">① 移位寄存与滤波</th>
+<th style="text-align: left;">shift_register_32x4.v +
+farrow_lagrange_filter_bank_32.v（由 farrow32_shift_filter_top.v
+连接）</th>
+<th style="text-align: left;">35 点窗口 + A×B 矩阵乘</th>
+</tr>
+<tr>
+<th style="text-align: left;">② 滤波结果缓存</th>
+<th style="text-align: left;">farrow_coefficient_cache_32.v</th>
+<th style="text-align: left;">32 路 FIFO，深度 8</th>
+</tr>
+<tr>
+<th style="text-align: left;">③ 相位累加</th>
+<th style="text-align: left;">farrow_phase_32.v</th>
+<th style="text-align: left;">36 位相位、R=r×2^30、清零逻辑</th>
+</tr>
+<tr>
+<th style="text-align: left;">④ 读使能</th>
+<th style="text-align: left;">并入 farrow_data_select_32.v
+的流水控制</th>
+<th style="text-align: left;">工程用 issue/pop_block 统一调度</th>
+</tr>
+<tr>
+<th style="text-align: left;">⑤ 数据选择</th>
+<th style="text-align: left;">farrow_data_select_32.v</th>
+<th style="text-align: left;">五级漏斗移位 + 分组选数</th>
+</tr>
+<tr>
+<th style="text-align: left;">⑥ 乘和累加</th>
+<th style="text-align: left;">farrow_mac_32.v +
+farrow_horner_lane.v</th>
+<th style="text-align: left;">32 路 Horner，末端精确除 6</th>
+</tr>
+</thead>
+<tbody>
+</tbody>
+</table>
+<p><strong>第 2 章 系统架构总览与论文模块对应</strong></p>
+<p><strong>2.1 数据流全景</strong></p>
+<p>一条样本从进入核心到变成插值输出，依次经过六级流水：</p>
+<p>（1）输入缓冲：顶层用双记录缓冲吸收上游节拍，核心反压时最多暂存 2 条
+32 路样本。</p>
+<p>（2）移位寄存：32 个新样本加 3 个历史样本组成 32
+组重叠的四点窗口，对应论文“至少 35 个数据点”。</p>
+<p>（3）A×B 滤波：每组四点窗口与立方拉格朗日系数矩阵相乘，得到 C
+矩阵四列系数（乘 6 定标），32 路并行。</p>
+<p>（4）缓存：32 路 FIFO 按“整块 32
+组”写入与弹出，用阈值控制前端分时工作。</p>
+<p>（5）相位与选数：36 位相位每拍累加 32r（论文式 13、14），整数部分 b
+决定从哪一组 FIFO 取数，小数部分 u 决定插值位置；越块且满足 b31=31、b0=0
+时清零，消除量化误差累积。</p>
+<p>（6）乘和累加：按 Horner 顺序算 c3·u³+c2·u²+c1·u+c0，末端用三段基 64
+长除法精确除以 6，还原论文的 1/6 定标，输出 16 位样本。</p>
+<p><strong>2.2 三条必须理解的数学线索</strong></p>
+<p>线索一：系数矩阵。论文式(8) 的 B 矩阵四列为
+u³、u²、u、常数项，每列对应四个样本的组合。工程不直接存矩阵，而是存差分形式：先算一阶差分，再算二阶差分，最后组合出四列系数。展开后与
+B 矩阵乘 6 完全相同（第 5 章逐行验证）。</p>
+<p>线索二：相位含义。36 位相位的 bit35 是溢出位 a，bit34:30 是整数
+b（当前落在第几个原始区间），bit29:0 是小数 u（区间内位置）。因一拍输出
+32 个样本，每拍相位增加 32r 而不是 r——这就是式(13)(14) 中 32n·r
+的由来，也是代码里 {ratio_step,5'b0} 左移 5 位的原因。</p>
+<p>线索三：定标与位宽。系数放大 6 倍变整数；乘法后右移 16 位消去 u 的
+2^16 定标；末端除以 6 复原。数据 16 位、系数 20 位、累加器 22 位、乘积
+39 位，逐级留够保护位。</p>
+<p><strong>第 3 章 farrow_paper32_timing_top.v —— 顶层验证边界（TB
+直接例化的最外层）</strong></p>
+<p><strong>3.1 模块职责与论文位置</strong></p>
+<p>论文第 3 节“FPGA 逻辑实现方案”：把 32
+路核心封装成可连续跑、可观测的验证边界。本模块不属于论文设计本身，是验证脚手架。</p>
+<p><strong>本模块要点：</strong></p>
+<blockquote>
+<p>1.
+这一层不是论文的设计内容，是验证脚手架：把论文核心包成“可连续跑、可逐拍观测”的边界。</p>
+<p>2.
+双记录输入缓冲（head_q/tail_q）解决上游随机节拍与核心反压的衔接，最多暂存
+2 条 32 路样本，不会丢数。</p>
+<p>3. FIXED16=1 与 ratio_step=2^26 共同决定：当前定版验证的是固定 16
+倍上采样配置（r=1/16）。若要验证论文的任意倍能力，需要把 FIXED16 改为 0
+并换步长。</p>
+<p>4.
+三个关键观测点：valid_out（每拍是否有输出）、phase_clear（清零脉冲是否周期性出现）、cache_count（FIFO
+水位是否在安全区间）。</p>
+</blockquote>
+<p><strong>3.2 逐行代码解释（共 63 行）</strong></p>
+<p>表格三列：行号（与源文件一致）、代码原文（保留缩进）、逐行解释。空行同样列出并标注“（空行）”，保证行号连续、可对照。</p>
+<table>
+<colgroup>
+<col style="width: 6%" />
+<col style="width: 52%" />
+<col style="width: 41%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: center;"><strong>行号</strong></th>
+<th style="text-align: left;"><strong>代码（原始缩进保留）</strong></th>
+<th style="text-align: left;"><strong>逐行解释（结合论文）</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;">1</td>
+<td>`timescale 1ns/1ps</td>
+<td style="text-align: left;">仿真时间单位为 1ns、精度 1ps。门级 SDF
+反标的时间延迟精度要求到 ps 级，这一行保证仿真器按此精度计算。</td>
+</tr>
+<tr>
+<td style="text-align: center;">2</td>
+<td>//
+固定16倍连续输出的同步验证边界：双记录输入缓冲、真实核心和输出观测寄存器。</td>
+<td style="text-align: left;">注释：说明本模块的定位——固定 16
+倍连续输出的“同步验证边界”，由双记录输入缓冲、真实核心、输出观测寄存器三部分组成。</td>
+</tr>
+<tr>
+<td style="text-align: center;">3</td>
+<td>//
+只验证数字逻辑，不是板卡采集或DAC接口；valid_out表示已经接收的核心输出。</td>
+<td style="text-align: left;">注释（续）：只验证数字逻辑，不含板卡采集或
+DAC 接口；valid_out 表示核心输出已被本级接收。</td>
+</tr>
+<tr>
+<td style="text-align: center;">4</td>
+<td>module farrow_paper32_timing_top(</td>
+<td style="text-align: left;">模块声明开始。这是工程的最顶层，TB
+直接例化它。</td>
+</tr>
+<tr>
+<td style="text-align: center;">5</td>
+<td>input wire clk,rst,valid_in,</td>
+<td style="text-align: left;">端口：外部时钟 clk、异步复位
+rst、输入有效标志 valid_in。</td>
+</tr>
+<tr>
+<td style="text-align: center;">6</td>
+<td>input wire [511:0] samples_in,</td>
+<td style="text-align: left;">端口：512 位输入样本总线 = 32 路 × 16
+位，一拍并行送入 32 个新样本（对应论文的 32 路并行输入）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">7</td>
+<td>output wire monitor_clk,</td>
+<td
+style="text-align: left;">端口：输出一路验证时钟，供仿真波形对齐观察用。</td>
+</tr>
+<tr>
+<td style="text-align: center;">8</td>
+<td>output wire ready_in,</td>
+<td
+style="text-align: left;">端口：ready_in，告诉上游本级能否接收数据（反压信号）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">9</td>
+<td>output reg accepted_in=0,valid_out=0,</td>
+<td style="text-align: left;">端口：两个观测寄存器。accepted_in
+表示本拍真的收下了一条输入；valid_out 表示核心本拍吐出了有效样本。</td>
+</tr>
+<tr>
+<td style="text-align: center;">10</td>
+<td>output reg [511:0] samples_out=0,</td>
+<td style="text-align: left;">端口：samples_out 锁存核心输出样本，供 TB
+逐拍比对。</td>
+</tr>
+<tr>
+<td style="text-align: center;">11</td>
+<td>output reg [3:0] cache_count=0,</td>
+<td style="text-align: left;">端口：cache_count 把核心内部 32 路 FIFO
+的水位引出来，便于检查缓存是否溢出/读空（论文的缓存存量控制）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">12</td>
+<td>output reg phase_clear=0,observed_stall=0,</td>
+<td style="text-align: left;">端口：引出 phase_clear
+相位清零脉冲（论文的累计误差清零事件）与 observed_stall 停顿观测。</td>
+</tr>
+<tr>
+<td style="text-align: center;">13</td>
+<td>output reg [511:0] observed_core_data=0</td>
+<td style="text-align: left;">端口：observed_core_data
+是核心输出的原始副本，用于和 samples_out 对照、定位流水线延迟。</td>
+</tr>
+<tr>
+<td style="text-align: center;">14</td>
+<td>);</td>
+<td style="text-align: left;">端口列表结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">15</td>
+<td>wire validation_clk;</td>
+<td style="text-align: left;">内部线网：验证时钟。</td>
+</tr>
+<tr>
+<td style="text-align: center;">16</td>
+<td>`ifdef SYNTHESIS</td>
+<td style="text-align: left;">综合时走硬件分支（SYNTHESIS
+宏由综合工具自动定义）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">17</td>
+<td>BUFG u_validation_clock(.I(clk),.O(validation_clk));</td>
+<td style="text-align: left;">插入 BUFG 全局时钟缓冲，让时钟真正走 FPGA
+的全局时钟网络。不插 BUFG 的话门级时序不真实。</td>
+</tr>
+<tr>
+<td style="text-align: center;">18</td>
+<td>`else</td>
+<td style="text-align: left;">仿真分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">19</td>
+<td>assign validation_clk=clk;</td>
+<td style="text-align: left;">仿真时时钟直接透传，省去 BUFG
+的原语模型。</td>
+</tr>
+<tr>
+<td style="text-align: center;">20</td>
+<td>`endif</td>
+<td style="text-align: left;">条件编译结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">21</td>
+<td>assign monitor_clk=validation_clk;</td>
+<td style="text-align: left;">把内部时钟引到 monitor_clk
+端口，便于在波形里对齐观察。</td>
+</tr>
+<tr>
+<td style="text-align: center;">22</td>
+<td>(* max_fanout=64 *) reg rst_q=1;</td>
+<td style="text-align: left;">复位同步打一拍（rst_q），并限制扇出为
+64，避免复位网络布线过长导致门级偏移过大。</td>
+</tr>
+<tr>
+<td style="text-align: center;">23</td>
+<td>reg [511:0] head_q=0,tail_q=0;</td>
+<td style="text-align: left;">双记录环形输入缓冲：head_q
+是当前待消费的一条记录，tail_q
+是下一拍预存的记录。这样核心反压时可以吸收一拍数据而不丢样本。</td>
+</tr>
+<tr>
+<td style="text-align: center;">24</td>
+<td>reg [1:0] input_count=0;</td>
+<td style="text-align: left;">当前缓冲中记录条数，取值 0/1/2。</td>
+</tr>
+<tr>
+<td style="text-align: center;">25</td>
+<td>reg input_ready_q=1;</td>
+<td style="text-align: left;">输入就绪寄存器：缓冲未满时置 1。</td>
+</tr>
+<tr>
+<td style="text-align: center;">26</td>
+<td>wire core_ready,core_valid,core_clear;</td>
+<td
+style="text-align: left;">核心的三个握手/状态信号：可接收、输出有效、相位清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">27</td>
+<td>wire [511:0] core_data;</td>
+<td style="text-align: left;">核心输出的 512 位样本。</td>
+</tr>
+<tr>
+<td style="text-align: center;">28</td>
+<td>wire [3:0] core_count;</td>
+<td style="text-align: left;">核心内部 32 路 FIFO 的水位（4 位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">29</td>
+<td>wire consume_input=(input_count!=0)&amp;&amp;core_ready;</td>
+<td
+style="text-align: left;">消费条件：只要缓冲非空且核心能收，就消费一条记录。对应论文中“缓存模块控制前端分时工作”的握手思想。</td>
+</tr>
+<tr>
+<td style="text-align: center;">30</td>
+<td>assign ready_in=input_ready_q&amp;&amp;!rst;</td>
+<td style="text-align: left;">对外声明可接收：缓冲未满（&lt;2
+条）且不在复位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">31</td>
+<td>wire push=valid_in&amp;&amp;ready_in;</td>
+<td style="text-align: left;">本拍实际写入条件 = 上游给有效 且
+本级可接收。</td>
+</tr>
+<tr>
+<td style="text-align: center;">32</td>
+<td>wire [1:0]
+next_count=input_count+{1'b0,push}-{1'b0,consume_input};</td>
+<td style="text-align: left;">下一拍记录数 = 当前数 + 写入 1 - 消费
+1，用 2 位宽防止下溢。</td>
+</tr>
+<tr>
+<td style="text-align: center;">33</td>
+<td>always @(posedge validation_clk)begin</td>
+<td style="text-align: left;">时序逻辑块，时钟为验证时钟。</td>
+</tr>
+<tr>
+<td style="text-align: center;">34</td>
+<td>rst_q&lt;=rst;</td>
+<td style="text-align: left;">复位同步：rst 打一拍得到 rst_q。</td>
+</tr>
+<tr>
+<td style="text-align: center;">35</td>
+<td>if(rst)begin
+input_count&lt;=0;input_ready_q&lt;=1;head_q&lt;=0;tail_q&lt;=0;end</td>
+<td style="text-align: left;">复位时清空缓冲：计数清零、就绪置
+1、两条记录清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">36</td>
+<td>else begin</td>
+<td style="text-align: left;">非复位分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">37</td>
+<td>input_count&lt;=next_count;input_ready_q&lt;=(next_count&lt;2);</td>
+<td style="text-align: left;">更新记录数；只有剩余 0 或 1
+条时才继续接收（双缓冲上限 2 条）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">38</td>
+<td>if(consume_input)head_q&lt;=tail_q;</td>
+<td style="text-align: left;">消费一条后，tail_q 顶上来成为新的
+head_q。</td>
+</tr>
+<tr>
+<td style="text-align: center;">39</td>
+<td>if(push)begin</td>
+<td style="text-align: left;">若有新数据写入。</td>
+</tr>
+<tr>
+<td style="text-align: center;">40</td>
+<td>if(input_count==0 || (input_count==1 &amp;&amp;
+consume_input))head_q&lt;=samples_in;</td>
+<td style="text-align: left;">缓冲为空、或“仅剩 1
+条且同拍被消费”时，新数据直接落 head_q，保证不留空拍。</td>
+</tr>
+<tr>
+<td style="text-align: center;">41</td>
+<td>else tail_q&lt;=samples_in;</td>
+<td style="text-align: left;">否则先落到 tail_q 预存。</td>
+</tr>
+<tr>
+<td style="text-align: center;">42</td>
+<td>end</td>
+<td style="text-align: left;">写分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">43</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">44</td>
+<td>end</td>
+<td style="text-align: left;">复位分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">45</td>
+<td>farrow16_demo_core #(.FIXED16(1)) u_core(</td>
+<td style="text-align: left;">例化论文的 32 路核心。FIXED16=1
+表示本次验证配置为固定 16 倍上采样：相位由 lane
+常量生成，不走可变累加路径。</td>
+</tr>
+<tr>
+<td style="text-align: center;">46</td>
+<td>.clk(validation_clk),.rst(rst_q),.ce(1'b1),.ratio_step(31'h04000000),</td>
+<td
+style="text-align: left;">时钟/同步复位/常使能；ratio_step=0x04000000=2^26。按论文式(15)
+R=r×2^30 折算，r=2^26/2^30=1/16，正是 16 倍插值比率。</td>
+</tr>
+<tr>
+<td style="text-align: center;">47</td>
+<td>.valid_in(input_count!=0),.ready_in(core_ready),.samples_in(head_q),</td>
+<td style="text-align: left;">缓冲非空即送有效；核心的 ready_in
+直接决定消费节奏（反压链路）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">48</td>
+<td>.valid_out(core_valid),.ready_out(1'b1),.samples_out(core_data),</td>
+<td style="text-align: left;">输出端始终 ready=1（观测端永远收），样本进
+core_data。</td>
+</tr>
+<tr>
+<td style="text-align: center;">49</td>
+<td>.cache_count(core_count),.phase_clear(core_clear));</td>
+<td style="text-align: left;">引出缓存水位与相位清零事件。</td>
+</tr>
+<tr>
+<td style="text-align: center;">50</td>
+<td>always @(posedge validation_clk)begin</td>
+<td style="text-align: left;">输出观测时序块。</td>
+</tr>
+<tr>
+<td style="text-align: center;">51</td>
+<td>if(rst||rst_q)begin</td>
+<td style="text-align: left;">复位或复位同步期间。</td>
+</tr>
+<tr>
+<td style="text-align: center;">52</td>
+<td>accepted_in&lt;=0;valid_out&lt;=0;samples_out&lt;=0;cache_count&lt;=0;</td>
+<td style="text-align: left;">观测寄存器清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">53</td>
+<td>phase_clear&lt;=0;observed_stall&lt;=0;observed_core_data&lt;=0;</td>
+<td style="text-align: left;">继续清零其余观测寄存器。</td>
+</tr>
+<tr>
+<td style="text-align: center;">54</td>
+<td>end else begin</td>
+<td style="text-align: left;">非复位分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">55</td>
+<td>accepted_in&lt;=consume_input;</td>
+<td style="text-align: left;">记录本拍是否真的消费了一条输入。</td>
+</tr>
+<tr>
+<td style="text-align: center;">56</td>
+<td>valid_out&lt;=core_valid;</td>
+<td style="text-align: left;">记录核心本拍输出是否有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">57</td>
+<td>if(core_valid)samples_out&lt;=core_data;</td>
+<td
+style="text-align: left;">只在有效时锁存样本，避免无效拍的脏数据污染比对。</td>
+</tr>
+<tr>
+<td style="text-align: center;">58</td>
+<td>cache_count&lt;=core_count;phase_clear&lt;=core_clear;</td>
+<td style="text-align: left;">透传缓存水位与相位清零脉冲。</td>
+</tr>
+<tr>
+<td style="text-align: center;">59</td>
+<td>observed_stall&lt;=0;</td>
+<td style="text-align: left;">停顿观测恒为 0：该验证边界不模拟 DAC
+反压，所以不停顿。</td>
+</tr>
+<tr>
+<td style="text-align: center;">60</td>
+<td>observed_core_data&lt;=core_data;</td>
+<td style="text-align: left;">记录核心组合输出的原值。</td>
+</tr>
+<tr>
+<td style="text-align: center;">61</td>
+<td>end</td>
+<td style="text-align: left;">非复位分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">62</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">63</td>
+<td>endmodule</td>
+<td style="text-align: left;">模块结束。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>第 4 章 farrow16_demo_core.v —— 32 路核心装配（论文图 5
+的顶层架构）</strong></p>
+<p><strong>4.1 模块职责与论文位置</strong></p>
+<p>论文图 5：6
+个模块（移位寄存与滤波、滤波结果缓存、相位累加、读使能、数据选择、乘和累加）在这里被例化并互联。本模块就是论文图
+5 的 RTL 落地。</p>
+<p><strong>本模块要点：</strong></p>
+<blockquote>
+<p>1. 本模块就是论文图 5 的 RTL
+落地：六个模块按数据流顺序例化并互联。</p>
+<p>2. ratio_step 合法范围 (0, 2^30] 对应
+r∈(0,1]，与论文“只做升采样、Δp∈{0,1}”一致。</p>
+<p>3. ready_in 用 cache_count &lt; DEPTH-4 限制写入，对应论文用
+count1/count2 阈值防止 FIFO 溢出。</p>
+<p>4. enough 用 last_phase[35] 判断是否需要 2 组数据：a31=1 表示第 31
+路已跨区间，选数需要同时看当前块与下一块。</p>
+</blockquote>
+<p><strong>4.2 逐行代码解释（共 48 行）</strong></p>
+<p>表格三列：行号（与源文件一致）、代码原文（保留缩进）、逐行解释。空行同样列出并标注“（空行）”，保证行号连续、可对照。</p>
+<table>
+<colgroup>
+<col style="width: 6%" />
+<col style="width: 52%" />
+<col style="width: 41%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: center;"><strong>行号</strong></th>
+<th style="text-align: left;"><strong>代码（原始缩进保留）</strong></th>
+<th style="text-align: left;"><strong>逐行解释（结合论文）</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;">1</td>
+<td>`timescale 1ns/1ps</td>
+<td style="text-align: left;">仿真时间单位 1ns、精度 1ps。</td>
+</tr>
+<tr>
+<td style="text-align: center;">2</td>
+<td>// 论文结构的32路核心：输入输出均为32个16位有符号样本。</td>
+<td style="text-align: left;">注释：本模块是论文结构的 32
+路核心，输入输出均为 32 个 16 位有符号样本。</td>
+</tr>
+<tr>
+<td style="text-align: center;">3</td>
+<td>// 步长为输入输出采样率比乘以2的30次方，范围大于0且不超过1。</td>
+<td style="text-align: left;">注释：步长定义为“输入输出采样率比 × 2 的
+30 次方”，范围大于 0 且不超过 1（只做升采样），与论文式(15) R=⌊r×2^30⌋
+一致。</td>
+</tr>
+<tr>
+<td style="text-align: center;">4</td>
+<td>module farrow16_demo_core #(</td>
+<td style="text-align: left;">参数化模块声明。</td>
+</tr>
+<tr>
+<td style="text-align: center;">5</td>
+<td>parameter integer DATA_W=16,COEF_W=DATA_W+4,U_W=16,</td>
+<td style="text-align: left;">参数：数据位宽 16；系数位宽 20（16+4，多的
+4 位给整数定标和列和留余量）；U_W=16，即送进乘加单元的小数延迟取 16
+位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">6</td>
+<td>parameter integer FIFO_ADDR_W=3,CLEAR_ON_BOUNDARY=1,FIXED16=0</td>
+<td style="text-align: left;">参数：每路 FIFO 地址 3 位（深度
+8）；CLEAR_ON_BOUNDARY=1 打开周期性清零；FIXED16=0
+默认是可变倍模式。</td>
+</tr>
+<tr>
+<td style="text-align: center;">7</td>
+<td>)(</td>
+<td style="text-align: left;">参数列表结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">8</td>
+<td>input wire clk,rst,ce,</td>
+<td style="text-align: left;">端口：时钟、复位、时钟使能。</td>
+</tr>
+<tr>
+<td style="text-align: center;">9</td>
+<td>input wire [30:0] ratio_step,</td>
+<td style="text-align: left;">端口：31 位步长，等于
+r×2^30（对应论文的量化转换因子 R）。最大值 2^30 对应 r=1。</td>
+</tr>
+<tr>
+<td style="text-align: center;">10</td>
+<td>input wire valid_in,</td>
+<td style="text-align: left;">端口：输入有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">11</td>
+<td>output wire ready_in,</td>
+<td style="text-align: left;">端口：可接收（反压输出）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">12</td>
+<td>input wire [32*DATA_W-1:0] samples_in,</td>
+<td style="text-align: left;">端口：32 路 × 16 位输入样本。</td>
+</tr>
+<tr>
+<td style="text-align: center;">13</td>
+<td>output wire valid_out,</td>
+<td style="text-align: left;">端口：输出有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">14</td>
+<td>input wire ready_out,</td>
+<td style="text-align: left;">端口：下游可接收。</td>
+</tr>
+<tr>
+<td style="text-align: center;">15</td>
+<td>output wire [32*DATA_W-1:0] samples_out,</td>
+<td style="text-align: left;">端口：32 路 × 16 位插值输出。</td>
+</tr>
+<tr>
+<td style="text-align: center;">16</td>
+<td>output wire [FIFO_ADDR_W:0] cache_count,</td>
+<td style="text-align: left;">端口：缓存水位（4 位，0~8）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">17</td>
+<td>output wire phase_clear</td>
+<td style="text-align: left;">端口：相位清零事件（对应论文的 clear
+信号）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">18</td>
+<td>);</td>
+<td style="text-align: left;">端口列表结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">19</td>
+<td>localparam integer DEPTH=1&lt;&lt;FIFO_ADDR_W;</td>
+<td style="text-align: left;">每路 FIFO 深度 = 2^3 = 8 组。</td>
+</tr>
+<tr>
+<td style="text-align: center;">20</td>
+<td>(* max_fanout=64 *) wire run=ce &amp;&amp; (!valid_out ||
+ready_out);</td>
+<td style="text-align: left;">运行条件 run = 使能 且（当前无输出 或
+下游已取走）。这是整条流水线的总闸门，保证输出不被覆盖。</td>
+</tr>
+<tr>
+<td style="text-align: center;">21</td>
+<td>reg ratio_ok;</td>
+<td style="text-align: left;">步长合法性寄存器。</td>
+</tr>
+<tr>
+<td style="text-align: center;">22</td>
+<td>always @(posedge
+clk)ratio_ok&lt;=(ratio_step!=0)&amp;&amp;(ratio_step&lt;=31'd1073741824);</td>
+<td style="text-align: left;">时序逻辑：检查 0 &lt; ratio_step ≤
+2^30（即 0 &lt; r ≤
+1）。非法步长时冻结流水线，避免相位乱走。这条限制对应论文“本文只对数据进行升采样，Δp
+值为 0 或 1”。</td>
+</tr>
+<tr>
+<td style="text-align: center;">23</td>
+<td>assign ready_in=!rst &amp;&amp; run &amp;&amp; ratio_ok &amp;&amp;
+(cache_count&lt;DEPTH-4);</td>
+<td
+style="text-align: left;">可接收条件：非复位、运行中、步长合法、缓存水位
+&lt; DEPTH-4（即 &lt;4）。这就是论文 count1/count2 阈值控制里“防止 FIFO
+数据溢出”的实现。</td>
+</tr>
+<tr>
+<td style="text-align: center;">24</td>
+<td>wire coef_valid;</td>
+<td style="text-align: left;">前端滤波结果有效标志。</td>
+</tr>
+<tr>
+<td style="text-align: center;">25</td>
+<td>wire [32*4*COEF_W-1:0]
+coefficients,head_data,next_data,selected;</td>
+<td
+style="text-align: left;">系数总线：coefficients、head_data、next_data、selected，每条
+32 路 × 4 系数 × 20 位 = 2560 位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">26</td>
+<td>wire [32*36-1:0] phases;</td>
+<td style="text-align: left;">32 路 36 位相位总线，格式为论文图 7 的 1
+位 a + 5 位 b + 30 位 u。</td>
+</tr>
+<tr>
+<td style="text-align: center;">27</td>
+<td>wire [32*U_W-1:0] fractions;</td>
+<td style="text-align: left;">32 路 16 位小数延迟，送乘加单元。</td>
+</tr>
+<tr>
+<td style="text-align: center;">28</td>
+<td>wire selected_valid,pop_block,read_ready,prefetch_request;</td>
+<td
+style="text-align: left;">选数有效、整块弹出、缓存可读、预取请求四个控制信号。</td>
+</tr>
+<tr>
+<td style="text-align: center;">29</td>
+<td>wire [35:0] last_phase=phases[31*36 +:36];</td>
+<td style="text-align: left;">第 31 路的相位。论文用 b31
+判断清零边界，这里取同一路。</td>
+</tr>
+<tr>
+<td style="text-align: center;">30</td>
+<td>wire enough=read_ready &amp;&amp;
+(cache_count&gt;=(last_phase[35]?2:1));</td>
+<td style="text-align: left;">数据足够条件：缓存可读，且水位 ≥1；若第 31
+路最高位 a31=1（表示跨了区间），则需要 2 组。</td>
+</tr>
+<tr>
+<td style="text-align: center;">31</td>
+<td>(* max_fanout=32 *) wire issue=!rst &amp;&amp; run &amp;&amp;
+ratio_ok &amp;&amp; enough;</td>
+<td style="text-align: left;">发拍条件
+issue：非复位、运行中、步长合法、数据足够。相位推进和选数都以它为节拍。</td>
+</tr>
+<tr>
+<td style="text-align: center;">32</td>
+<td>farrow32_shift_filter_top #(.DATA_W(DATA_W),.COEF_W(COEF_W))
+u_frontend(</td>
+<td style="text-align: left;">例化前端：移位寄存 + 32
+路固定系数滤波（论文的“移位寄存与滤波模块”）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">33</td>
+<td>.clk(clk),.rst(rst),.ce(run),.valid_in(valid_in&amp;&amp;ready_in),</td>
+<td style="text-align: left;">只在握手成功（valid_in &amp;&amp;
+ready_in）时接收，避免重复取数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">34</td>
+<td>.samples_in(samples_in),.valid_out(coef_valid),.coefficients_s6_out(coefficients));</td>
+<td style="text-align: left;">输出 32 路 × 4 列系数（已乘 6
+定标）给缓存。</td>
+</tr>
+<tr>
+<td style="text-align: center;">35</td>
+<td>farrow_coefficient_cache_32
+#(.COEF_W(COEF_W),.ADDR_W(FIFO_ADDR_W),.FIXED16(FIXED16)) u_cache(</td>
+<td style="text-align: left;">例化缓存：论文的“滤波结果缓存模块”，32 路
+FIFO。</td>
+</tr>
+<tr>
+<td style="text-align: center;">36</td>
+<td>.clk(clk),.rst(rst),.ce(run),.write_en(coef_valid),.pop_block(pop_block),.prefetch_request(prefetch_request),</td>
+<td style="text-align: left;">写使能为前端有效标志；pop_block
+表示整块弹出；prefetch_request 为预取请求。</td>
+</tr>
+<tr>
+<td style="text-align: center;">37</td>
+<td>.write_data(coefficients),.head_data(head_data),.next_data(next_data),.count(cache_count),.read_ready(read_ready));</td>
+<td
+style="text-align: left;">写入数据、两路读数据（当前块与下一块）、水位输出、可读标志。</td>
+</tr>
+<tr>
+<td style="text-align: center;">38</td>
+<td>farrow_phase_32
+#(.CLEAR_ON_BOUNDARY(CLEAR_ON_BOUNDARY),.FIXED16(FIXED16)) u_phase(</td>
+<td
+style="text-align: left;">例化相位累加模块：论文的“相位累加模块”。</td>
+</tr>
+<tr>
+<td style="text-align: center;">39</td>
+<td>.clk(clk),.rst(rst),.ce(run),.advance(issue),.ratio_step(ratio_step),</td>
+<td style="text-align: left;">推进条件用 issue；步长直接来自端口。</td>
+</tr>
+<tr>
+<td style="text-align: center;">40</td>
+<td>.phases(phases),.pop_block(pop_block),.clear_event(phase_clear),.prefetch_request(prefetch_request));</td>
+<td style="text-align: left;">输出 32 路相位；pop_block
+与预取请求来自相位模块，清零事件也由它产生。</td>
+</tr>
+<tr>
+<td style="text-align: center;">41</td>
+<td>farrow_data_select_32 #(.COEF_W(COEF_W),.U_W(U_W),.FIXED16(FIXED16))
+u_select(</td>
+<td
+style="text-align: left;">例化数据选择模块：论文的“数据选择模块”。</td>
+</tr>
+<tr>
+<td style="text-align: center;">42</td>
+<td>.clk(clk),.rst(rst),.ce(run),.valid_in(issue),.phases(phases),</td>
+<td style="text-align: left;">输入有效用
+issue；相位用于算区间差与小数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">43</td>
+<td>.head_data(head_data),.next_data(next_data),.valid_out(selected_valid),</td>
+<td style="text-align: left;">缓存两头数据用于跨区间选数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">44</td>
+<td>.selected_out(selected),.u_out(fractions));</td>
+<td style="text-align: left;">输出 32 路 × 4 系数与 32 路小数延迟。</td>
+</tr>
+<tr>
+<td style="text-align: center;">45</td>
+<td>farrow_mac_32 #(.DATA_W(DATA_W),.COEF_W(COEF_W),.U_W(U_W))
+u_mac(</td>
+<td
+style="text-align: left;">例化乘和累加模块：论文的“乘和累加模块”。</td>
+</tr>
+<tr>
+<td style="text-align: center;">46</td>
+<td>.clk(clk),.rst(rst),.ce(run),.valid_in(selected_valid),</td>
+<td style="text-align: left;">选数有效后启动。</td>
+</tr>
+<tr>
+<td style="text-align: center;">47</td>
+<td>.coefficients(selected),.fractions(fractions),.valid_out(valid_out),.samples_out(samples_out));</td>
+<td style="text-align: left;">系数、小数进，样本出；valid_out
+直接作为核心输出有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">48</td>
+<td>endmodule</td>
+<td style="text-align: left;">模块结束。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>第 5 章 farrow32_shift_filter_top.v —— 前端装配（移位寄存 +
+滤波阵列）</strong></p>
+<p><strong>5.1 模块职责与论文位置</strong></p>
+<p>论文图 5 的第 1
+个模块“移位寄存与滤波模块”：本模块只做连线，把两点串起来。</p>
+<p><strong>本模块要点：</strong></p>
+<blockquote>
+<p>1.
+纯结构连接层，不含逻辑。分为“窗口生成”和“系数阵列”两级，各自带有效标志逐级传递。</p>
+<p>2. 这种拆法让窗口（2048 位）与系数（2560
+位）两条数据流分开布线，便于综合与门级时序分析。</p>
+</blockquote>
+<p><strong>5.2 逐行代码解释（共 45 行）</strong></p>
+<p>表格三列：行号（与源文件一致）、代码原文（保留缩进）、逐行解释。空行同样列出并标注“（空行）”，保证行号连续、可对照。</p>
+<table>
+<colgroup>
+<col style="width: 6%" />
+<col style="width: 52%" />
+<col style="width: 41%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: center;"><strong>行号</strong></th>
+<th style="text-align: left;"><strong>代码（原始缩进保留）</strong></th>
+<th style="text-align: left;"><strong>逐行解释（结合论文）</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;">1</td>
+<td>// 连接四点窗口生成与32路固定系数滤波运算。</td>
+<td
+style="text-align: left;">注释：本模块只做连接——把“四点窗口生成”和“32
+路固定系数滤波”串起来。</td>
+</tr>
+<tr>
+<td style="text-align: center;">2</td>
+<td>`timescale 1ns/1ps</td>
+<td style="text-align: left;">仿真时间单位 1ns、精度 1ps。</td>
+</tr>
+<tr>
+<td style="text-align: center;">3</td>
+<td></td>
+<td style="text-align: left;">空行。</td>
+</tr>
+<tr>
+<td style="text-align: center;">4</td>
+<td>module farrow32_shift_filter_top #(</td>
+<td style="text-align: left;">参数化模块声明。</td>
+</tr>
+<tr>
+<td style="text-align: center;">5</td>
+<td>parameter integer DATA_W = 16,</td>
+<td style="text-align: left;">参数：数据位宽 16。</td>
+</tr>
+<tr>
+<td style="text-align: center;">6</td>
+<td>parameter integer COEF_W = DATA_W + 4</td>
+<td style="text-align: left;">参数：系数位宽 = 数据位宽 + 4 = 20。</td>
+</tr>
+<tr>
+<td style="text-align: center;">7</td>
+<td>) (</td>
+<td style="text-align: left;">参数列表结束，端口列表开始。</td>
+</tr>
+<tr>
+<td style="text-align: center;">8</td>
+<td>input wire clk,</td>
+<td style="text-align: left;">端口：时钟。</td>
+</tr>
+<tr>
+<td style="text-align: center;">9</td>
+<td>input wire rst,</td>
+<td style="text-align: left;">端口：复位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">10</td>
+<td>input wire ce,</td>
+<td style="text-align: left;">端口：时钟使能。</td>
+</tr>
+<tr>
+<td style="text-align: center;">11</td>
+<td>input wire valid_in,</td>
+<td style="text-align: left;">端口：输入有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">12</td>
+<td>input wire [32*DATA_W-1:0] samples_in,</td>
+<td style="text-align: left;">端口：32 路 × 16 位样本输入。</td>
+</tr>
+<tr>
+<td style="text-align: center;">13</td>
+<td>output wire valid_out,</td>
+<td style="text-align: left;">端口：输出有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">14</td>
+<td>output wire [32*4*COEF_W-1:0] coefficients_s6_out</td>
+<td style="text-align: left;">端口：32 路 × 4 列 × 20 位系数输出（已乘
+6）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">15</td>
+<td>);</td>
+<td style="text-align: left;">端口列表结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">16</td>
+<td></td>
+<td style="text-align: left;">空行。</td>
+</tr>
+<tr>
+<td style="text-align: center;">17</td>
+<td>wire windows_valid;</td>
+<td style="text-align: left;">线网：窗口有效标志，连接两个子模块。</td>
+</tr>
+<tr>
+<td style="text-align: center;">18</td>
+<td>wire [32*4*DATA_W-1:0] windows;</td>
+<td style="text-align: left;">线网：32 组四点窗口 = 32×4×16 = 2048
+位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">19</td>
+<td></td>
+<td style="text-align: left;">空行。</td>
+</tr>
+<tr>
+<td style="text-align: center;">20</td>
+<td>shift_register_32x4 #(</td>
+<td style="text-align: left;">例化移位寄存模块（论文图 6
+的数据移位寄存）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">21</td>
+<td>.DATA_W(DATA_W)</td>
+<td style="text-align: left;">传数据位宽。</td>
+</tr>
+<tr>
+<td style="text-align: center;">22</td>
+<td>) u_shift_register (</td>
+<td style="text-align: left;">实例名。</td>
+</tr>
+<tr>
+<td style="text-align: center;">23</td>
+<td>.clk(clk),</td>
+<td style="text-align: left;">时钟。</td>
+</tr>
+<tr>
+<td style="text-align: center;">24</td>
+<td>.rst(rst),</td>
+<td style="text-align: left;">复位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">25</td>
+<td>.ce(ce),</td>
+<td style="text-align: left;">使能。</td>
+</tr>
+<tr>
+<td style="text-align: center;">26</td>
+<td>.valid_in(valid_in),</td>
+<td style="text-align: left;">输入有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">27</td>
+<td>.samples_in(samples_in),</td>
+<td style="text-align: left;">样本输入。</td>
+</tr>
+<tr>
+<td style="text-align: center;">28</td>
+<td>.valid_out(windows_valid),</td>
+<td style="text-align: left;">窗口有效输出。</td>
+</tr>
+<tr>
+<td style="text-align: center;">29</td>
+<td>.windows_out(windows)</td>
+<td style="text-align: left;">窗口数据输出（32 组四点窗口）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">30</td>
+<td>);</td>
+<td style="text-align: left;">例化结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">31</td>
+<td></td>
+<td style="text-align: left;">空行。</td>
+</tr>
+<tr>
+<td style="text-align: center;">32</td>
+<td>farrow_lagrange_filter_bank_32 #(</td>
+<td style="text-align: left;">例化滤波阵列（论文式(8) 的 A×B
+矩阵乘）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">33</td>
+<td>.DATA_W(DATA_W),</td>
+<td style="text-align: left;">数据位宽。</td>
+</tr>
+<tr>
+<td style="text-align: center;">34</td>
+<td>.COEF_W(COEF_W)</td>
+<td style="text-align: left;">系数位宽。</td>
+</tr>
+<tr>
+<td style="text-align: center;">35</td>
+<td>) u_filter_bank (</td>
+<td style="text-align: left;">实例名。</td>
+</tr>
+<tr>
+<td style="text-align: center;">36</td>
+<td>.clk(clk),</td>
+<td style="text-align: left;">时钟。</td>
+</tr>
+<tr>
+<td style="text-align: center;">37</td>
+<td>.rst(rst),</td>
+<td style="text-align: left;">复位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">38</td>
+<td>.ce(ce),</td>
+<td style="text-align: left;">使能。</td>
+</tr>
+<tr>
+<td style="text-align: center;">39</td>
+<td>.valid_in(windows_valid),</td>
+<td style="text-align: left;">输入有效来自移位寄存的窗口有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">40</td>
+<td>.windows_in(windows),</td>
+<td style="text-align: left;">2048 位窗口输入。</td>
+</tr>
+<tr>
+<td style="text-align: center;">41</td>
+<td>.valid_out(valid_out),</td>
+<td style="text-align: left;">输出有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">42</td>
+<td>.coefficients_s6_out(coefficients_s6_out)</td>
+<td style="text-align: left;">输出 2560 位系数（32 路 × 4 列 × 20
+位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">43</td>
+<td>);</td>
+<td style="text-align: left;">例化结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">44</td>
+<td></td>
+<td style="text-align: left;">空行。</td>
+</tr>
+<tr>
+<td style="text-align: center;">45</td>
+<td>endmodule</td>
+<td style="text-align: left;">模块结束。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>第 6 章 shift_register_32x4.v —— 移位寄存：35
+点滑动窗口（论文图 6）</strong></p>
+<p><strong>6.1 模块职责与论文位置</strong></p>
+<p>论文图 6“数据移位寄存”与原文“32
+路并行处理时，单一时钟周期内移位寄存器至少需要存放 35 个数据点”。</p>
+<p><strong>本模块要点：</strong></p>
+<blockquote>
+<p>1. 核心思想：32 个新样本加 3 个历史样本 = 35 个点，正好覆盖 32
+组重叠的四点窗口，与论文“至少 35 个数据点”完全对应。</p>
+<p>2. lane+tap&lt;3 的位置取历史样本，其余取本拍第 (lane+tap-3)
+个样本——偏移 3 就是因为前三个位置被历史点占了。</p>
+<p>3. 历史样本取本拍最后三个（第 29、30、31
+个），因为下一组窗口要从它们开始。</p>
+<p>4. valid_in
+才移位：断流时窗口保持不动，与论文模块分时工作的描述一致。</p>
+</blockquote>
+<p><strong>6.2 逐行代码解释（共 59 行）</strong></p>
+<p>表格三列：行号（与源文件一致）、代码原文（保留缩进）、逐行解释。空行同样列出并标注“（空行）”，保证行号连续、可对照。</p>
+<table>
+<colgroup>
+<col style="width: 6%" />
+<col style="width: 52%" />
+<col style="width: 41%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: center;"><strong>行号</strong></th>
+<th style="text-align: left;"><strong>代码（原始缩进保留）</strong></th>
+<th style="text-align: left;"><strong>逐行解释（结合论文）</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;">1</td>
+<td>// 32个新样本加3个历史样本，形成32组重叠的四点窗口。</td>
+<td style="text-align: left;">注释：32 个新样本加 3 个历史样本，形成 32
+组重叠的四点窗口。对应论文图 6“数据移位寄存”与“至少需要存放 35
+个数据点”的要求。</td>
+</tr>
+<tr>
+<td style="text-align: center;">2</td>
+<td>`timescale 1ns/1ps</td>
+<td style="text-align: left;">仿真时间单位 1ns、精度 1ps。</td>
+</tr>
+<tr>
+<td style="text-align: center;">3</td>
+<td></td>
+<td style="text-align: left;">空行。</td>
+</tr>
+<tr>
+<td style="text-align: center;">4</td>
+<td>module shift_register_32x4 #(</td>
+<td style="text-align: left;">参数化模块声明。</td>
+</tr>
+<tr>
+<td style="text-align: center;">5</td>
+<td>parameter integer DATA_W = 16</td>
+<td style="text-align: left;">参数：数据位宽 16。</td>
+</tr>
+<tr>
+<td style="text-align: center;">6</td>
+<td>) (</td>
+<td style="text-align: left;">参数列表结束，端口列表开始。</td>
+</tr>
+<tr>
+<td style="text-align: center;">7</td>
+<td>input wire clk,</td>
+<td style="text-align: left;">端口：时钟。</td>
+</tr>
+<tr>
+<td style="text-align: center;">8</td>
+<td>input wire rst,</td>
+<td style="text-align: left;">端口：复位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">9</td>
+<td>input wire ce,</td>
+<td style="text-align: left;">端口：时钟使能。</td>
+</tr>
+<tr>
+<td style="text-align: center;">10</td>
+<td>input wire valid_in,</td>
+<td style="text-align: left;">端口：输入有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">11</td>
+<td>input wire [32*DATA_W-1:0] samples_in,</td>
+<td style="text-align: left;">端口：32 路 × 16 位样本输入。</td>
+</tr>
+<tr>
+<td style="text-align: center;">12</td>
+<td>output reg valid_out,</td>
+<td style="text-align: left;">端口：输出有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">13</td>
+<td>output reg [32*4*DATA_W-1:0] windows_out</td>
+<td style="text-align: left;">端口：32 组 × 4 点 × 16 位窗口输出 = 2048
+位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">14</td>
+<td>);</td>
+<td style="text-align: left;">端口列表结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">15</td>
+<td></td>
+<td style="text-align: left;">空行。</td>
+</tr>
+<tr>
+<td style="text-align: center;">16</td>
+<td></td>
+<td style="text-align: left;">空行。</td>
+</tr>
+<tr>
+<td style="text-align: center;">17</td>
+<td>reg signed [DATA_W-1:0] history_0;</td>
+<td style="text-align: left;">历史样本 0：上一拍的第 29 个样本。</td>
+</tr>
+<tr>
+<td style="text-align: center;">18</td>
+<td>reg signed [DATA_W-1:0] history_1;</td>
+<td style="text-align: left;">历史样本 1：上一拍的第 30 个样本。</td>
+</tr>
+<tr>
+<td style="text-align: center;">19</td>
+<td>reg signed [DATA_W-1:0] history_2;</td>
+<td style="text-align: left;">历史样本 2：上一拍的第 31 个样本。</td>
+</tr>
+<tr>
+<td style="text-align: center;">20</td>
+<td></td>
+<td style="text-align: left;">空行。</td>
+</tr>
+<tr>
+<td style="text-align: center;">21</td>
+<td>wire [32*4*DATA_W-1:0] windows_next;</td>
+<td style="text-align: left;">组合生成的下一组窗口数据。</td>
+</tr>
+<tr>
+<td style="text-align: center;">22</td>
+<td></td>
+<td style="text-align: left;">空行。</td>
+</tr>
+<tr>
+<td style="text-align: center;">23</td>
+<td>genvar lane;</td>
+<td style="text-align: left;">genvar：lane 为 32 路编号。</td>
+</tr>
+<tr>
+<td style="text-align: center;">24</td>
+<td>genvar tap;</td>
+<td style="text-align: left;">genvar：tap 为四点窗口内的抽头编号。</td>
+</tr>
+<tr>
+<td style="text-align: center;">25</td>
+<td>generate</td>
+<td style="text-align: left;">generate 块开始。</td>
+</tr>
+<tr>
+<td style="text-align: center;">26</td>
+<td>for (lane = 0; lane &lt; 32; lane = lane + 1) begin : gen_lane</td>
+<td style="text-align: left;">循环 32 路。</td>
+</tr>
+<tr>
+<td style="text-align: center;">27</td>
+<td>for (tap = 0; tap &lt; 4; tap = tap + 1) begin : gen_tap</td>
+<td style="text-align: left;">每路循环 4 个抽头。</td>
+</tr>
+<tr>
+<td style="text-align: center;">28</td>
+<td>if ((lane + tap) == 0) begin : gen_history_0</td>
+<td style="text-align: left;">当
+lane+tap==0：该抽头落在三拍前的历史区，取 history_0。这是论文图 6 中 T2
+时刻 y0=X30 的那一类跨拍样本。</td>
+</tr>
+<tr>
+<td style="text-align: center;">29</td>
+<td>assign windows_next[(lane*4+tap)*DATA_W +: DATA_W] = history_0;</td>
+<td style="text-align: left;">赋值窗口第 (lane*4+tap) 个位置 =
+history_0。</td>
+</tr>
+<tr>
+<td style="text-align: center;">30</td>
+<td>end else if ((lane + tap) == 1) begin : gen_history_1</td>
+<td style="text-align: left;">当 lane+tap==1：取 history_1。</td>
+</tr>
+<tr>
+<td style="text-align: center;">31</td>
+<td>assign windows_next[(lane*4+tap)*DATA_W +: DATA_W] = history_1;</td>
+<td style="text-align: left;">赋值 = history_1。</td>
+</tr>
+<tr>
+<td style="text-align: center;">32</td>
+<td>end else if ((lane + tap) == 2) begin : gen_history_2</td>
+<td style="text-align: left;">当 lane+tap==2：取 history_2。</td>
+</tr>
+<tr>
+<td style="text-align: center;">33</td>
+<td>assign windows_next[(lane*4+tap)*DATA_W +: DATA_W] = history_2;</td>
+<td style="text-align: left;">赋值 = history_2。</td>
+</tr>
+<tr>
+<td style="text-align: center;">34</td>
+<td>end else begin : gen_current_sample</td>
+<td style="text-align: left;">其余情况（lane+tap≥3）：取本拍样本。</td>
+</tr>
+<tr>
+<td style="text-align: center;">35</td>
+<td>assign windows_next[(lane*4+tap)*DATA_W +: DATA_W]</td>
+<td style="text-align: left;">赋值窗口位置。</td>
+</tr>
+<tr>
+<td style="text-align: center;">36</td>
+<td>= samples_in[(lane+tap-3)*DATA_W +: DATA_W];</td>
+<td style="text-align: left;">取本拍第 (lane+tap-3) 个样本——因为前 3
+个位置被历史样本占用了，所以整体偏移 3。32 路 + 3 个历史 = 35
+个点，正对应论文“至少 35 个数据点”。</td>
+</tr>
+<tr>
+<td style="text-align: center;">37</td>
+<td>end</td>
+<td style="text-align: left;">内层条件结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">38</td>
+<td>end</td>
+<td style="text-align: left;">内层循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">39</td>
+<td>end</td>
+<td style="text-align: left;">外层循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">40</td>
+<td>endgenerate</td>
+<td style="text-align: left;">generate 结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">41</td>
+<td></td>
+<td style="text-align: left;">空行。</td>
+</tr>
+<tr>
+<td style="text-align: center;">42</td>
+<td>always @(posedge clk) begin</td>
+<td style="text-align: left;">时序逻辑块。</td>
+</tr>
+<tr>
+<td style="text-align: center;">43</td>
+<td>if (rst) begin</td>
+<td style="text-align: left;">复位分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">44</td>
+<td>history_0 &lt;= {DATA_W{1'b0}};</td>
+<td style="text-align: left;">history_0 清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">45</td>
+<td>history_1 &lt;= {DATA_W{1'b0}};</td>
+<td style="text-align: left;">history_1 清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">46</td>
+<td>history_2 &lt;= {DATA_W{1'b0}};</td>
+<td style="text-align: left;">history_2 清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">47</td>
+<td>valid_out &lt;= 1'b0;</td>
+<td style="text-align: left;">输出有效清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">48</td>
+<td>end else if (ce) begin</td>
+<td style="text-align: left;">非复位、使能分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">49</td>
+<td>valid_out &lt;= valid_in;</td>
+<td
+style="text-align: left;">有效信号打一拍传递（窗口寄存本身有一拍延迟）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">50</td>
+<td>if (valid_in) begin</td>
+<td
+style="text-align: left;">只有输入有效时才更新窗口——断流时保持窗口不动，对应论文的模块分时工作。</td>
+</tr>
+<tr>
+<td style="text-align: center;">51</td>
+<td>windows_out &lt;= windows_next;</td>
+<td style="text-align: left;">把组合窗口锁进输出寄存器。</td>
+</tr>
+<tr>
+<td style="text-align: center;">52</td>
+<td>history_0 &lt;= samples_in[29*DATA_W +: DATA_W];</td>
+<td style="text-align: left;">本拍第 29 个样本存为下一拍的历史 0：因为
+32 个新样本进来后，最后 3 个要作为下一组窗口的前 3 个点。</td>
+</tr>
+<tr>
+<td style="text-align: center;">53</td>
+<td>history_1 &lt;= samples_in[30*DATA_W +: DATA_W];</td>
+<td style="text-align: left;">本拍第 30 个样本存为下一拍的历史 1。</td>
+</tr>
+<tr>
+<td style="text-align: center;">54</td>
+<td>history_2 &lt;= samples_in[31*DATA_W +: DATA_W];</td>
+<td style="text-align: left;">本拍第 31 个样本存为下一拍的历史 2。</td>
+</tr>
+<tr>
+<td style="text-align: center;">55</td>
+<td>end</td>
+<td style="text-align: left;">输入有效分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">56</td>
+<td>end</td>
+<td style="text-align: left;">使能分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">57</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">58</td>
+<td></td>
+<td style="text-align: left;">空行。</td>
+</tr>
+<tr>
+<td style="text-align: center;">59</td>
+<td>endmodule</td>
+<td style="text-align: left;">模块结束。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>第 7 章 farrow_lagrange_filter_bank_32.v ——
+立方拉格朗日系数阵列（论文式 8 的 A×B）</strong></p>
+<p><strong>7.1 模块职责与论文位置</strong></p>
+<p>论文式(8)：f(u)=A×B×C，其中 B 是立方拉格朗日系数矩阵。本模块完成
+A×B，输出 C 矩阵的四列系数（乘 6 定标）。</p>
+<p><strong>本模块要点：</strong></p>
+<blockquote>
+<p>1. 这是论文式(8) 中 A×B 的实现，但不直接存 B
+矩阵，而是用差分形式算，全部是整数加减与移位。</p>
+<p>2. 逐列代数验证：c3=d-3c+3b-a 对应 u³ 列×6；c2=3c-6b+3a 对应 u²
+列×6；c1=-2a-3b+6c-d 对应 u 列×6；c0=6b 对应常数项×6。四项与论文 B
+矩阵完全一致。</p>
+<p>3. 乘 6 定标的好处：把 1/6、1/3、1/2
+全部变整数，避免小数运算；代价是末端必须精确除以 6（第 12 章）。</p>
+<p>4. 三级流水结构简单、全 32
+路并行，是整条链路中面积最省的部分之一。</p>
+</blockquote>
+<p><strong>7.2 逐行代码解释（共 44 行）</strong></p>
+<p>表格三列：行号（与源文件一致）、代码原文（保留缩进）、逐行解释。空行同样列出并标注“（空行）”，保证行号连续、可对照。</p>
+<table>
+<colgroup>
+<col style="width: 6%" />
+<col style="width: 52%" />
+<col style="width: 41%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: center;"><strong>行号</strong></th>
+<th style="text-align: left;"><strong>代码（原始缩进保留）</strong></th>
+<th style="text-align: left;"><strong>逐行解释（结合论文）</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;">1</td>
+<td>`timescale 1ns/1ps</td>
+<td style="text-align: left;">仿真时间单位 1ns、精度 1ps。</td>
+</tr>
+<tr>
+<td style="text-align: center;">2</td>
+<td>// 三层固定系数运算流水线，32组窗口同时处理；所有系数放大6倍。</td>
+<td style="text-align: left;">注释：三层固定系数运算流水线，32
+组窗口同时处理；所有系数放大 6 倍。放大 6 倍是为了把论文式(8)
+系数矩阵里的 1/6、1/3、1/2 全部化成整数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">3</td>
+<td>module farrow_lagrange_filter_bank_32 #(</td>
+<td style="text-align: left;">参数化模块声明。</td>
+</tr>
+<tr>
+<td style="text-align: center;">4</td>
+<td>parameter integer DATA_W=16,COEF_W=DATA_W+4</td>
+<td style="text-align: left;">参数：数据位宽 16，系数位宽 = 数据位宽 + 4
+= 20。</td>
+</tr>
+<tr>
+<td style="text-align: center;">5</td>
+<td>)(</td>
+<td style="text-align: left;">参数列表结束，端口列表开始。</td>
+</tr>
+<tr>
+<td style="text-align: center;">6</td>
+<td>input wire clk,rst,ce,valid_in,</td>
+<td
+style="text-align: left;">端口：时钟、复位、使能、输入有效四个信号合并在一行声明。</td>
+</tr>
+<tr>
+<td style="text-align: center;">7</td>
+<td>input wire [32*4*DATA_W-1:0] windows_in,</td>
+<td style="text-align: left;">端口：32 组 × 4 点 × 16 位窗口输入（2048
+位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">8</td>
+<td>output wire valid_out,</td>
+<td style="text-align: left;">端口：输出有效（跟随三级流水）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">9</td>
+<td>output wire [32*4*COEF_W-1:0] coefficients_s6_out</td>
+<td style="text-align: left;">端口：32 路 × 4 列 × 20 位系数输出（×6
+定标）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">10</td>
+<td>);</td>
+<td style="text-align: left;">端口列表结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">11</td>
+<td>reg [2:0] valid_pipe;</td>
+<td style="text-align: left;">3
+级有效流水寄存器：数据经过三级运算，有效标志跟着走三级。</td>
+</tr>
+<tr>
+<td style="text-align: center;">12</td>
+<td>assign valid_out=valid_pipe[2];</td>
+<td style="text-align: left;">输出有效取第 3 级。</td>
+</tr>
+<tr>
+<td style="text-align: center;">13</td>
+<td>always @(posedge clk) begin</td>
+<td style="text-align: left;">时序逻辑块。</td>
+</tr>
+<tr>
+<td style="text-align: center;">14</td>
+<td>if(rst)valid_pipe&lt;=0;else
+if(ce)valid_pipe&lt;={valid_pipe[1:0],valid_in};</td>
+<td
+style="text-align: left;">复位清零；使能时有效标志逐级推进（{valid_pipe[1:0],valid_in}
+左移一位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">15</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">16</td>
+<td>genvar i;</td>
+<td style="text-align: left;">genvar：32 路编号。</td>
+</tr>
+<tr>
+<td style="text-align: center;">17</td>
+<td>generate for(i=0;i&lt;32;i=i+1)begin: gen_filter_lane</td>
+<td style="text-align: left;">generate 循环 32
+路（gen_filter_lane）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">18</td>
+<td>wire signed [DATA_W-1:0] y0=windows_in[(i*4+0)*DATA_W
++:DATA_W];</td>
+<td style="text-align: left;">取第 i 路窗口的第 0 个样本
+y0（对应论文式(12) A_i=[y_i y_i+1 y_i+2 y_i+3] 的第一个）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">19</td>
+<td>wire signed [DATA_W-1:0] y1=windows_in[(i*4+1)*DATA_W
++:DATA_W];</td>
+<td style="text-align: left;">取样本 y1。</td>
+</tr>
+<tr>
+<td style="text-align: center;">20</td>
+<td>wire signed [DATA_W-1:0] y2=windows_in[(i*4+2)*DATA_W
++:DATA_W];</td>
+<td style="text-align: left;">取样本 y2。</td>
+</tr>
+<tr>
+<td style="text-align: center;">21</td>
+<td>wire signed [DATA_W-1:0] y3=windows_in[(i*4+3)*DATA_W
++:DATA_W];</td>
+<td style="text-align: left;">取样本 y3。</td>
+</tr>
+<tr>
+<td style="text-align: center;">22</td>
+<td>wire signed [COEF_W-1:0] a=y0,b=y1,c=y2,d=y3;</td>
+<td style="text-align: left;">给四个样本起短名
+a、b、c、d，与论文系数矩阵的列对应：a=y0，b=y1，c=y2，d=y3。</td>
+</tr>
+<tr>
+<td style="text-align: center;">23</td>
+<td>reg signed [COEF_W-1:0] d0,d1,d2,b1;</td>
+<td style="text-align: left;">一级流水寄存器：一阶差分
+d0/d1/d2，以及缓存 b1。</td>
+</tr>
+<tr>
+<td style="text-align: center;">24</td>
+<td>reg signed [COEF_W-1:0] dd0,dd1,linear_a,linear_b,b2;</td>
+<td style="text-align: left;">二级流水寄存器：二阶差分
+dd0/dd1、一次项两部分 linear_a/linear_b、缓存 b2。</td>
+</tr>
+<tr>
+<td style="text-align: center;">25</td>
+<td>reg signed [COEF_W-1:0] c3,c2,c1,c0;</td>
+<td style="text-align: left;">三级流水寄存器：C 矩阵的四个系数
+c3/c2/c1/c0（对应 u³、u²、u 与常数项）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">26</td>
+<td>always @(posedge clk)begin</td>
+<td style="text-align: left;">该路的时序逻辑。</td>
+</tr>
+<tr>
+<td style="text-align: center;">27</td>
+<td>// 系数数据只在valid_out有效时使用，无需复位整个32路数据阵列。</td>
+<td style="text-align: left;">注释：系数数据只在 valid_out
+有效时被使用，所以不需要复位整个 32
+路数据阵列，可省掉巨大的复位网络。</td>
+</tr>
+<tr>
+<td style="text-align: center;">28</td>
+<td>if(ce)begin</td>
+<td style="text-align: left;">使能分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">29</td>
+<td>// 一级：一阶差分，保留中间原始样本。</td>
+<td
+style="text-align: left;">注释：一级是一阶差分，保留中间原始样本。</td>
+</tr>
+<tr>
+<td style="text-align: center;">30</td>
+<td>d0&lt;=b-a;d1&lt;=c-b;d2&lt;=d-c;b1&lt;=b;</td>
+<td style="text-align: left;">一级赋值：d0=b-a、d1=c-b、d2=d-c，并缓存
+b1=b。</td>
+</tr>
+<tr>
+<td style="text-align: center;">31</td>
+<td>// 二级：二阶差分以及一次项的两个部分。</td>
+<td
+style="text-align: left;">注释：二级是二阶差分以及一次项的两个部分。</td>
+</tr>
+<tr>
+<td style="text-align: center;">32</td>
+<td>dd0&lt;=d1-d0;dd1&lt;=d2-d1;</td>
+<td
+style="text-align: left;">二阶差分：dd0=d1-d0=c-2b+a，dd1=d2-d1=d-2c+b。</td>
+</tr>
+<tr>
+<td style="text-align: center;">33</td>
+<td>linear_a&lt;=(d0&lt;&lt;&lt;1)-d2;linear_b&lt;=(d1&lt;&lt;&lt;2)+d1;b2&lt;=b1;</td>
+<td
+style="text-align: left;">linear_a=2*d0-d2=2b-2a-d+c，linear_b=4*d1+d1=5c-5b；b2
+缓存 b1。两项相加即为一次项系数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">34</td>
+<td>// 三级：对应原矩阵的四列。这里只改变运算分组，不改变数学公式。</td>
+<td
+style="text-align: left;">注释：三级对应原矩阵的四列；这里只改变运算分组，不改变数学公式。</td>
+</tr>
+<tr>
+<td style="text-align: center;">35</td>
+<td>c3&lt;=dd1-dd0;c2&lt;=(dd0&lt;&lt;&lt;1)+dd0;c1&lt;=linear_a+linear_b;</td>
+<td style="text-align: left;">c3=dd1-dd0=d-3c+3b-a（u³
+列×6）；c2=3*dd0=3c-6b+3a（u²
+列×6）；c1=linear_a+linear_b=-2a-3b+6c-d（u 列×6）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">36</td>
+<td>c0&lt;=(b2&lt;&lt;&lt;2)+(b2&lt;&lt;&lt;1);</td>
+<td style="text-align: left;">c0=4*b2+2*b2=6b（常数项列×6）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">37</td>
+<td>end</td>
+<td style="text-align: left;">使能分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">38</td>
+<td>end</td>
+<td style="text-align: left;">时序逻辑：时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">39</td>
+<td>assign coefficients_s6_out[(i*4+0)*COEF_W +:COEF_W]=c3;</td>
+<td style="text-align: left;">输出 c3 到该路的第 0 段（u³ 系数）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">40</td>
+<td>assign coefficients_s6_out[(i*4+1)*COEF_W +:COEF_W]=c2;</td>
+<td style="text-align: left;">输出 c2 到第 1 段（u² 系数）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">41</td>
+<td>assign coefficients_s6_out[(i*4+2)*COEF_W +:COEF_W]=c1;</td>
+<td style="text-align: left;">时序逻辑：输出 c1 到第 2 段（u
+系数）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">42</td>
+<td>assign coefficients_s6_out[(i*4+3)*COEF_W +:COEF_W]=c0;</td>
+<td style="text-align: left;">输出 c0 到第 3
+段（常数项）。数学上展开后正好是论文式(8) 矩阵 B 乘以 6：u³ 列
+[1,-3,3,-1]、u² 列 [0,3,-6,3]、u 列 [-1,6,-3,-2]、常数
+[0,0,6,0]，分别对应 d、c、b、a。</td>
+</tr>
+<tr>
+<td style="text-align: center;">43</td>
+<td>end endgenerate</td>
+<td style="text-align: left;">32 路循环与 generate 结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">44</td>
+<td>endmodule</td>
+<td style="text-align: left;">时序逻辑：模块结束。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>第 8 章 farrow_coefficient_cache_32.v —— 滤波结果缓存：32 路
+FIFO（论文第 2 个模块）</strong></p>
+<p><strong>8.1 模块职责与论文位置</strong></p>
+<p>论文“滤波结果缓存模块”：由 32 路 FIFO 组成，缓存滤波结果，用
+count1/count2 阈值控制前端分时工作，防止溢出与读空。</p>
+<p><strong>本模块要点：</strong></p>
+<blockquote>
+<p>1. 论文“滤波结果缓存模块”的实现：32 路 FIFO，每路存 4 个系数，深度 8
+组。</p>
+<p>2. 固定模式用“同步读 + 提前一拍预取地址 + head_ready
+防读空”，保证同一时钟沿不会出现读写同址的语义冲突。</p>
+<p>3. 最关键的一处工程决策：ram_style=registers 强制寄存器堆。RAM32M
+硬件是写优先，与 RTL 非阻塞“读旧值”不等价，门级 SDF 仿真实测造成 120
+多处错误窗口（v8 修复）。</p>
+<p>4.
+可变模式保留双头异步读（head_data/next_data），因为跨区间选数必须同时看到相邻两组数据，与论文数据选择模块的输入需求一致。</p>
+</blockquote>
+<p><strong>8.2 逐行代码解释（共 65 行）</strong></p>
+<p>表格三列：行号（与源文件一致）、代码原文（保留缩进）、逐行解释。空行同样列出并标注“（空行）”，保证行号连续、可对照。</p>
+<table>
+<colgroup>
+<col style="width: 6%" />
+<col style="width: 52%" />
+<col style="width: 41%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: center;"><strong>行号</strong></th>
+<th style="text-align: left;"><strong>代码（原始缩进保留）</strong></th>
+<th style="text-align: left;"><strong>逐行解释（结合论文）</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;">1</td>
+<td>`timescale 1ns/1ps</td>
+<td style="text-align: left;">注释：固定 16 倍模式使用 32
+个同步读存储体（实现为寄存器堆）；通用可变模式保留“双头”异步读缓存。</td>
+</tr>
+<tr>
+<td style="text-align: center;">2</td>
+<td>//
+固定16倍使用32个同步读分布式RAM缓存；通用配置保留双头异步读缓存。</td>
+<td style="text-align: left;">仿真时间单位 1ns、精度 1ps。</td>
+</tr>
+<tr>
+<td style="text-align: center;">3</td>
+<td>module farrow_coefficient_cache_32 #(parameter integer
+COEF_W=20,ADDR_W=3,FIXED16=0)(</td>
+<td style="text-align: left;">参数化模块声明：系数 20 位、地址 3
+位、FIXED16 选择实现方式。</td>
+</tr>
+<tr>
+<td style="text-align: center;">4</td>
+<td>input wire clk,rst,ce,write_en,pop_block,prefetch_request,</td>
+<td style="text-align: left;">端口：时钟、复位、使能。</td>
+</tr>
+<tr>
+<td style="text-align: center;">5</td>
+<td>input wire [32*4*COEF_W-1:0] write_data,</td>
+<td style="text-align: left;">端口：write_en 写入、pop_block
+整块弹出、prefetch_request 预取请求。</td>
+</tr>
+<tr>
+<td style="text-align: center;">6</td>
+<td>output wire [32*4*COEF_W-1:0] head_data,next_data,</td>
+<td style="text-align: left;">端口：写入数据（32 路 × 4 系数）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">7</td>
+<td>output reg [ADDR_W:0] count,</td>
+<td style="text-align: left;">端口：head_data 当前块、next_data
+下一块。</td>
+</tr>
+<tr>
+<td style="text-align: center;">8</td>
+<td>output wire read_ready</td>
+<td style="text-align: left;">端口：count 水位（4 位）、read_ready
+可读。</td>
+</tr>
+<tr>
+<td style="text-align: center;">9</td>
+<td>);</td>
+<td style="text-align: left;">端口列表结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">10</td>
+<td>localparam integer DEPTH=1&lt;&lt;ADDR_W;</td>
+<td style="text-align: left;">深度 = 2^3 = 8 组。</td>
+</tr>
+<tr>
+<td style="text-align: center;">11</td>
+<td>(* max_fanout=32 *) reg [ADDR_W-1:0] wr_ptr,rd_ptr;</td>
+<td style="text-align: left;">写指针与读指针，限制扇出 32（两者要驱动 32
+个存储体的地址端）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">12</td>
+<td>reg [ADDR_W-1:0] next_ptr;</td>
+<td style="text-align: left;">下一块指针。</td>
+</tr>
+<tr>
+<td style="text-align: center;">13</td>
+<td>always @(posedge clk)begin</td>
+<td style="text-align: left;">时序逻辑。</td>
+</tr>
+<tr>
+<td style="text-align: center;">14</td>
+<td>if(rst)begin
+wr_ptr&lt;=0;rd_ptr&lt;=0;next_ptr&lt;=1;count&lt;=0;end</td>
+<td style="text-align: left;">复位：三个指针清零、水位清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">15</td>
+<td>else if(ce)begin</td>
+<td style="text-align: left;">非复位、使能分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">16</td>
+<td>if(write_en)wr_ptr&lt;=wr_ptr+1'b1;</td>
+<td style="text-align: left;">有写入时写指针 +1：前端每拍送来一组 32
+路系数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">17</td>
+<td>if(pop_block)begin
+rd_ptr&lt;=next_ptr;next_ptr&lt;=next_ptr+1'b1;end</td>
+<td style="text-align: left;">整块弹出时：读指针跳到下一块，下一块指针再
++1。这就是论文“滤波结果缓存模块”按整块推进的读控制。</td>
+</tr>
+<tr>
+<td style="text-align: center;">18</td>
+<td>case({write_en,pop_block})</td>
+<td style="text-align: left;">用写/弹组合决定水位变化。</td>
+</tr>
+<tr>
+<td style="text-align: center;">19</td>
+<td>2'b10:count&lt;=count+1'b1;</td>
+<td style="text-align: left;">只写不弹：水位 +1。</td>
+</tr>
+<tr>
+<td style="text-align: center;">20</td>
+<td>2'b01:count&lt;=count-1'b1;</td>
+<td style="text-align: left;">只弹不写：水位 -1。</td>
+</tr>
+<tr>
+<td style="text-align: center;">21</td>
+<td>default:count&lt;=count;</td>
+<td style="text-align: left;">同拍写和弹：水位不变。</td>
+</tr>
+<tr>
+<td style="text-align: center;">22</td>
+<td>endcase</td>
+<td style="text-align: left;">case 结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">23</td>
+<td>end</td>
+<td style="text-align: left;">使能分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">24</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">25</td>
+<td>generate if(FIXED16!=0)begin: gen_fixed16</td>
+<td style="text-align: left;">固定 16 倍分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">26</td>
+<td>reg head_ready;</td>
+<td style="text-align: left;">头部数据就绪寄存器。</td>
+</tr>
+<tr>
+<td style="text-align: center;">27</td>
+<td>//
+在本批倒数第二组输出时准备地址，使同步读地址端只接收寄存器输出。</td>
+<td
+style="text-align: left;">注释：在本批倒数第二组输出时准备读地址，使同步读地址端只接收寄存器输出，避免组合逻辑直接进
+RAM 地址。</td>
+</tr>
+<tr>
+<td style="text-align: center;">28</td>
+<td>(* max_fanout=16 *) reg [ADDR_W-1:0] fetch_address;</td>
+<td style="text-align: left;">取数地址寄存器，限制扇出 16。</td>
+</tr>
+<tr>
+<td style="text-align: center;">29</td>
+<td>always @(posedge clk)begin</td>
+<td style="text-align: left;">时序逻辑。</td>
+</tr>
+<tr>
+<td style="text-align: center;">30</td>
+<td>if(rst)fetch_address&lt;=0;</td>
+<td style="text-align: left;">复位时地址清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">31</td>
+<td>else if(ce &amp;&amp;
+prefetch_request)fetch_address&lt;=next_ptr;</td>
+<td
+style="text-align: left;">收到预取请求时，把下一块指针锁进取数地址。等价于“提前一拍把地址准备好”。</td>
+</tr>
+<tr>
+<td style="text-align: center;">32</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">33</td>
+<td>always @(posedge clk)begin</td>
+<td style="text-align: left;">头部就绪时序逻辑。</td>
+</tr>
+<tr>
+<td style="text-align: center;">34</td>
+<td>if(rst)head_ready&lt;=0;</td>
+<td style="text-align: left;">复位清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">35</td>
+<td>else if(ce)head_ready&lt;=(count!=0) &amp;&amp; !(pop_block
+&amp;&amp; count==1);</td>
+<td style="text-align: left;">就绪条件：水位非
+0，且不是“最后一组被本拍弹走”的情况（否则会造成空读）。这是防止 FIFO
+读空丢数的实现。</td>
+</tr>
+<tr>
+<td style="text-align: center;">36</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">37</td>
+<td>assign read_ready=head_ready;</td>
+<td style="text-align: left;">可读信号 = 头部就绪。</td>
+</tr>
+<tr>
+<td style="text-align: center;">38</td>
+<td>assign next_data=0;</td>
+<td style="text-align: left;">固定模式不需要 next_data，恒 0。</td>
+</tr>
+<tr>
+<td style="text-align: center;">39</td>
+<td>genvar i;</td>
+<td style="text-align: left;">genvar：32 个存储体。</td>
+</tr>
+<tr>
+<td style="text-align: center;">40</td>
+<td>for(i=0;i&lt;32;i=i+1)begin: gen_bank</td>
+<td style="text-align: left;">循环生成 32 个存储体。</td>
+</tr>
+<tr>
+<td style="text-align: center;">41</td>
+<td>// 每一路FIFO保存四个Farrow系数。32个独立存储体并行读出。</td>
+<td style="text-align: left;">注释：每路 FIFO 保存 4 个 Farrow 系数，32
+个独立存储体并行读出。</td>
+</tr>
+<tr>
+<td style="text-align: center;">42</td>
+<td>//
+断流恢复时wr_ptr会追上fetch_address触发同沿写读：RAM32M硬件是写优先，</td>
+<td
+style="text-align: left;">注释：断流恢复时写指针会追上取数地址，触发同一时钟沿的写读。RAM32M
+硬件是“写优先”，与 RTL 非阻塞赋值的“读旧值”语义不等价——门级 SDF 仿真实测
+120 多处错误窗口。</td>
+</tr>
+<tr>
+<td style="text-align: center;">43</td>
+<td>// 与RTL非阻塞“读旧值”语义不等价（门级SDF仿真实测 120+
+处错窗口）。</td>
+<td
+style="text-align: left;">注释（续）：因此改用寄存器堆，非阻塞赋值天然保证同址写读时读到旧值。这是
+v8 版本的关键修复。</td>
+</tr>
+<tr>
+<td style="text-align: center;">44</td>
+<td>// 改用寄存器堆实现，非阻塞赋值天然保证同址写读时读到旧值。</td>
+<td style="text-align: left;">注释（续）：寄存器堆的读延迟为 1
+拍，与下面的同步读写法配合。</td>
+</tr>
+<tr>
+<td style="text-align: center;">45</td>
+<td>(* ram_style="registers" *) reg [4*COEF_W-1:0] mem[0:DEPTH-1];</td>
+<td style="text-align: left;">存储体本体：8 组 × (4×20=80 位)，用
+ram_style=registers 强制综合成寄存器堆而不是 RAM32M。</td>
+</tr>
+<tr>
+<td style="text-align: center;">46</td>
+<td>reg [4*COEF_W-1:0] head_q;</td>
+<td style="text-align: left;">头部数据输出寄存器。</td>
+</tr>
+<tr>
+<td style="text-align: center;">47</td>
+<td>//
+释放当前批的同一个边沿预取下一批；读写同址时由head_ready插入等待。</td>
+<td
+style="text-align: left;">注释：释放当前块与预取下一块发生在同一个边沿；读写同址时由
+head_ready 插入等待。</td>
+</tr>
+<tr>
+<td style="text-align: center;">48</td>
+<td>always @(posedge clk)if(ce)begin</td>
+<td style="text-align: left;">时序逻辑。</td>
+</tr>
+<tr>
+<td style="text-align: center;">49</td>
+<td>if(!rst &amp;&amp; write_en)mem[wr_ptr]&lt;=write_data[i*4*COEF_W
++:4*COEF_W];</td>
+<td style="text-align: left;">写入：非复位且有写使能时，把 80
+位系数写进写指针对应位置。</td>
+</tr>
+<tr>
+<td style="text-align: center;">50</td>
+<td>head_q&lt;=mem[fetch_address];</td>
+<td style="text-align: left;">同步读：把取数地址处的数据读进
+head_q（读的是本拍更新前的旧值）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">51</td>
+<td>end</td>
+<td style="text-align: left;">存储体时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">52</td>
+<td>assign head_data[i*4*COEF_W +:4*COEF_W]=head_q;</td>
+<td style="text-align: left;">输出当前块数据。</td>
+</tr>
+<tr>
+<td style="text-align: center;">53</td>
+<td>end</td>
+<td style="text-align: left;">存储体循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">54</td>
+<td>end else begin: gen_variable</td>
+<td style="text-align: left;">可变倍模式分支开始。</td>
+</tr>
+<tr>
+<td style="text-align: center;">55</td>
+<td>assign read_ready=1'b1;</td>
+<td style="text-align: left;">可变模式总可读（真正的“够不够”由核心的
+enough 条件控制）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">56</td>
+<td>genvar i;</td>
+<td style="text-align: left;">genvar：32 个存储体。</td>
+</tr>
+<tr>
+<td style="text-align: center;">57</td>
+<td>for(i=0;i&lt;32;i=i+1)begin: gen_bank</td>
+<td style="text-align: left;">循环生成 32 个存储体。</td>
+</tr>
+<tr>
+<td style="text-align: center;">58</td>
+<td>(* ram_style="registers" *) reg [4*COEF_W-1:0] mem[0:DEPTH-1];</td>
+<td style="text-align: left;">存储体本体，同样强制寄存器堆。</td>
+</tr>
+<tr>
+<td style="text-align: center;">59</td>
+<td>assign head_data[i*4*COEF_W +:4*COEF_W]=mem[rd_ptr];</td>
+<td
+style="text-align: left;">组合读：直接输出读指针处的数据（异步读，零延迟）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">60</td>
+<td>assign next_data[i*4*COEF_W +:4*COEF_W]=mem[next_ptr];</td>
+<td
+style="text-align: left;">同时输出下一块指针处的数据，供跨区间选数用。论文数据选择模块需要同时看到相邻两组数据。</td>
+</tr>
+<tr>
+<td style="text-align: center;">61</td>
+<td>always @(posedge clk)if(ce &amp;&amp; !rst &amp;&amp; write_en)</td>
+<td style="text-align: left;">时序逻辑：非复位且有写使能时写入。</td>
+</tr>
+<tr>
+<td style="text-align: center;">62</td>
+<td>mem[wr_ptr]&lt;=write_data[i*4*COEF_W +:4*COEF_W];</td>
+<td style="text-align: left;">写入赋值。</td>
+</tr>
+<tr>
+<td style="text-align: center;">63</td>
+<td>end</td>
+<td style="text-align: left;">存储体循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">64</td>
+<td>end endgenerate</td>
+<td style="text-align: left;">分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">65</td>
+<td>endmodule</td>
+<td style="text-align: left;">模块结束。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>第 9 章 farrow_phase_32.v —— 相位累加与误差清零（论文式
+13-15、图 7、图 8）</strong></p>
+<p><strong>9.1 模块职责与论文位置</strong></p>
+<p>论文式(13)(14)：32 路并行相位
+m_i(n)+u_i(n)=32n·r+i·r；式(15)：R=⌊r×2^30⌋；图 7：36 位位域（1 位 a + 5
+位 b + 30 位 u）；图 8：Init/Work 状态机；以及“b31=31 且 b0=0
+时清零”的累积误差清除方案。</p>
+<p><strong>本模块要点：</strong></p>
+<blockquote>
+<p>1. 36 位相位位域与论文图 7
+完全一致：bit35=a（溢出）、bit34:30=b（整数 5 位）、bit29:0=u（小数 30
+位）。</p>
+<p>2. 每拍累加 32×R 而不是 R，因为一拍输出 32 个样本——这就是
+{ratio_step,5'b0} 左移 5 位的由来，对应论文式(13)(14) 的 32n·r。</p>
+<p>3. 固定模式：相位由 lane
+常量直接拼出（pair_index、lane/16、lane%16），本质上是精确的 16
+档相位，不存在量化误差累积。</p>
+<p>4.
+可变模式：用三个预计算阈值把“加法后再判断区间”改成“加法前比较阈值”，缩短关键路径；清零条件三条同时满足（越块、b31=31、首路已回绕）正是论文“上一时钟
+b31=31 且当前时刻 b0=0”的等价实现。</p>
+<p>5. 初始偏移 i×R 用 (i/4)×4R + (i%4)×R 分段计算，避免 5
+位常数乘法直接压在复位路径上。</p>
+</blockquote>
+<p><strong>9.2 逐行代码解释（共 70 行）</strong></p>
+<p>表格三列：行号（与源文件一致）、代码原文（保留缩进）、逐行解释。空行同样列出并标注“（空行）”，保证行号连续、可对照。</p>
+<table>
+<colgroup>
+<col style="width: 6%" />
+<col style="width: 52%" />
+<col style="width: 41%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: center;"><strong>行号</strong></th>
+<th style="text-align: left;"><strong>代码（原始缩进保留）</strong></th>
+<th style="text-align: left;"><strong>逐行解释（结合论文）</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;">1</td>
+<td>`timescale 1ns/1ps</td>
+<td style="text-align: left;">仿真时间单位 1ns、精度 1ps。</td>
+</tr>
+<tr>
+<td style="text-align: center;">2</td>
+<td>//
+32个相位寄存器并行推进，30位小数；步长改变时保持复位至少4个时钟。</td>
+<td style="text-align: left;">注释：32 个相位寄存器并行推进，小数部分 30
+位；步长改变时需保持复位至少 4 个时钟（偏移要三级流水准备）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">3</td>
+<td>//
+复位期间分两级准备各路初始偏移，避免组合常数乘法进入选数路径。</td>
+<td
+style="text-align: left;">注释：复位期间分两级准备各路初始偏移，避免“组合常数乘法”直接进入选数路径。</td>
+</tr>
+<tr>
+<td style="text-align: center;">4</td>
+<td>module farrow_phase_32 #(parameter integer
+CLEAR_ON_BOUNDARY=1,FIXED16=0)(</td>
+<td style="text-align: left;">参数化模块声明：清零使能、固定 16
+倍选择。</td>
+</tr>
+<tr>
+<td style="text-align: center;">5</td>
+<td>input wire clk,rst,ce,advance,</td>
+<td style="text-align: left;">端口：时钟、复位、使能、advance
+相位推进脉冲。</td>
+</tr>
+<tr>
+<td style="text-align: center;">6</td>
+<td>input wire [30:0] ratio_step,</td>
+<td style="text-align: left;">端口：31 位步长 = r×2^30（论文式(15) 的
+R）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">7</td>
+<td>output wire [32*36-1:0] phases,</td>
+<td style="text-align: left;">端口：32 路 × 36 位相位输出（论文图 7
+的格式）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">8</td>
+<td>output wire pop_block,clear_event,prefetch_request</td>
+<td
+style="text-align: left;">端口：整块弹出、清零事件、预取请求三个控制输出。</td>
+</tr>
+<tr>
+<td style="text-align: center;">9</td>
+<td>);</td>
+<td style="text-align: left;">端口列表结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">10</td>
+<td>generate if(FIXED16!=0)begin: gen_fixed16</td>
+<td style="text-align: left;">固定 16 倍模式分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">11</td>
+<td>//
+每批输出跨两个原始区间；每路分别保存4位区间对编号，保留32路并行位置。</td>
+<td style="text-align: left;">注释：每批输出跨两个原始区间；每路保存 4
+位“区间对编号”，保留 32 路并行位置。</td>
+</tr>
+<tr>
+<td style="text-align: center;">12</td>
+<td>// 小数位置为(i mod
+16)/16，整数区间最低位为floor(i/16)，均为精确常量。</td>
+<td style="text-align: left;">注释：小数位置为 (i mod
+16)/16，整数区间最低位为 floor(i/16)，都是精确常量——正是 16 倍插值的 16
+个固定相位点。</td>
+</tr>
+<tr>
+<td style="text-align: center;">13</td>
+<td>genvar lane;</td>
+<td style="text-align: left;">genvar：32 路。</td>
+</tr>
+<tr>
+<td style="text-align: center;">14</td>
+<td>for(lane=0;lane&lt;32;lane=lane+1)begin: gen_lane</td>
+<td style="text-align: left;">循环 32 路（gen_lane）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">15</td>
+<td>localparam [0:0] INTEGER_LOW=lane/16;</td>
+<td style="text-align: left;">常量参数：整数部分最低位：lane 0~15 为
+0，lane 16~31 为 1（对应论文 b 的整数位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">16</td>
+<td>localparam [3:0] FRACTION_HIGH=lane%16;</td>
+<td style="text-align: left;">常量参数：小数部分高 4 位：lane 在 16
+档中的位置，0~15，覆盖 16 个插值相位点。</td>
+</tr>
+<tr>
+<td style="text-align: center;">17</td>
+<td>(* dont_touch="true" *) reg [3:0] pair_index;</td>
+<td style="text-align: left;">区间对编号寄存器，dont_touch
+防止被优化合并。</td>
+</tr>
+<tr>
+<td style="text-align: center;">18</td>
+<td>always @(posedge clk)begin</td>
+<td style="text-align: left;">时序逻辑。</td>
+</tr>
+<tr>
+<td style="text-align: center;">19</td>
+<td>if(rst)pair_index&lt;=0;</td>
+<td style="text-align: left;">复位清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">20</td>
+<td>else if(ce &amp;&amp; advance)pair_index&lt;=pair_index+1'b1;</td>
+<td style="text-align: left;">每次推进（advance 且使能）加
+1：代表走完一个原始区间对。</td>
+</tr>
+<tr>
+<td style="text-align: center;">21</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">22</td>
+<td>assign phases[lane*36
++:36]={1'b0,pair_index,INTEGER_LOW,FRACTION_HIGH,26'b0};</td>
+<td style="text-align: left;">拼出 36
+位相位：bit35=0（不溢出），bit34:31=pair_index（整数高位），bit30=lane/16（整数最低位），bit29:26=(lane%16)（4
+位小数，权重 1/16），bit25:0=0。</td>
+</tr>
+<tr>
+<td style="text-align: center;">23</td>
+<td>end</td>
+<td style="text-align: left;">32 路循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">24</td>
+<td>assign pop_block=advance &amp;&amp; (&amp;phases[34:31]);</td>
+<td style="text-align: left;">整块弹出条件：推进 且 lane0 的区间对编号全
+1（=15，一块 16 组走完）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">25</td>
+<td>assign prefetch_request=advance &amp;&amp;
+(phases[34:31]==4'd14);</td>
+<td
+style="text-align: left;">预取请求：倒数第二组（=14）时提前准备下一块地址。</td>
+</tr>
+<tr>
+<td style="text-align: center;">26</td>
+<td>assign clear_event=(CLEAR_ON_BOUNDARY!=0) &amp;&amp; pop_block;</td>
+<td style="text-align: left;">清零事件 =
+块边界（固定模式下相位由常量重构，不存在累积误差，块边界即清零）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">27</td>
+<td>end else begin: gen_variable</td>
+<td style="text-align: left;">可变倍模式分支开始。</td>
+</tr>
+<tr>
+<td style="text-align: center;">28</td>
+<td>assign prefetch_request=1'b0;</td>
+<td style="text-align: left;">可变模式不需要预取，恒 0。</td>
+</tr>
+<tr>
+<td style="text-align: center;">29</td>
+<td>(* max_fanout=32 *) reg [35:0] step_q;</td>
+<td style="text-align: left;">步长寄存器，限制扇出 32。</td>
+</tr>
+<tr>
+<td style="text-align: center;">30</td>
+<td>reg [35:0] wrap_threshold,clear_upper_threshold;</td>
+<td
+style="text-align: left;">两个阈值寄存器：越界阈值与清零上阈值。</td>
+</tr>
+<tr>
+<td style="text-align: center;">31</td>
+<td>wire [35:0] first_phase=phases[0 +:36];</td>
+<td style="text-align: left;">第 0
+路相位（首路），用于判断整块边界。</td>
+</tr>
+<tr>
+<td style="text-align: center;">32</td>
+<td>wire [35:0] last_phase=phases[31*36 +:36];</td>
+<td style="text-align: left;">第 31 路相位（末路），用于判断论文的
+b31=31 条件。</td>
+</tr>
+<tr>
+<td style="text-align: center;">33</td>
+<td>//
+将边界判断改写成与预先计算阈值的比较，避免加法后再做区间判断。</td>
+<td
+style="text-align: left;">注释：把边界判断改写成“与预先算好的阈值比较”，避免先做加法再判断区间，缩短关键路径。</td>
+</tr>
+<tr>
+<td style="text-align: center;">34</td>
+<td>wire wrap_block=first_phase&gt;=wrap_threshold;</td>
+<td style="text-align: left;">首路即将越过整块：first_phase ≥ 2^35 −
+32R。2^35 是整数 32 个区间的总跨度（32×2^30）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">35</td>
+<td>(* max_fanout=32 *) wire clear_next=(CLEAR_ON_BOUNDARY!=0)
+&amp;&amp; wrap_block &amp;&amp;</td>
+<td style="text-align: left;">清零条件第一行：开启清零 且
+本拍会越块，且（下一行续）...</td>
+</tr>
+<tr>
+<td style="text-align: center;">36</td>
+<td>last_phase[34:30]==31 &amp;&amp;
+first_phase&lt;clear_upper_threshold;</td>
+<td style="text-align: left;">续行：且 第 31
+路整数部分=31（论文“上一时钟 b31=31”）且 首路相位 &lt;
+上阈值（论文“当前时刻
+b0=0”，即已回绕到区间起点附近）——三条同时满足才清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">37</td>
+<td>assign pop_block=advance &amp;&amp; wrap_block;</td>
+<td style="text-align: left;">整块弹出 = 推进 且 越块。</td>
+</tr>
+<tr>
+<td style="text-align: center;">38</td>
+<td>assign clear_event=advance &amp;&amp; clear_next;</td>
+<td style="text-align: left;">清零事件 = 推进 且 清零条件成立。</td>
+</tr>
+<tr>
+<td style="text-align: center;">39</td>
+<td>always @(posedge clk)begin</td>
+<td style="text-align: left;">时序逻辑：预先算好三个常量。</td>
+</tr>
+<tr>
+<td style="text-align: center;">40</td>
+<td>step_q&lt;={ratio_step,5'b0};</td>
+<td style="text-align: left;">步长左移 5 位：{ratio_step,5'b0} 等于
+32×R，因为论文式(13)(14) 中每一路每个时钟累加的是 32r（一拍处理 32
+路输出）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">41</td>
+<td>wrap_threshold&lt;=36'd34359738368-{ratio_step,5'b0};</td>
+<td style="text-align: left;">越界阈值 = 34359738368 − 32R = 2^35 −
+32R。</td>
+</tr>
+<tr>
+<td style="text-align: center;">42</td>
+<td>clear_upper_threshold&lt;=36'd35433480192-{ratio_step,5'b0};</td>
+<td style="text-align: left;">清零上阈值 = 35433480192 − 32R = 33×2^30 −
+32R，即“回绕后 1 个区间内”。</td>
+</tr>
+<tr>
+<td style="text-align: center;">43</td>
+<td>end</td>
+<td style="text-align: left;">常量计算块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">44</td>
+<td>genvar i;</td>
+<td style="text-align: left;">genvar：32 路。</td>
+</tr>
+<tr>
+<td style="text-align: center;">45</td>
+<td>for(i=0;i&lt;32;i=i+1) begin: gen_phase</td>
+<td style="text-align: left;">循环 32 路（gen_phase）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">46</td>
+<td>//
+每路保留一个使能缓冲，防止相位寄存器的公共使能合并成上千负载的网络。</td>
+<td style="text-align: left;">注释：每路保留一个独立使能缓冲，防止 32
+路相位寄存器的公共使能被合并成一个上千负载的网络。</td>
+</tr>
+<tr>
+<td style="text-align: center;">47</td>
+<td>wire lane_enable;</td>
+<td style="text-align: left;">该路的使能信号线。</td>
+</tr>
+<tr>
+<td style="text-align: center;">48</td>
+<td>`ifdef SYNTHESIS</td>
+<td style="text-align: left;">综合时分支（SYNTHESIS
+宏由综合工具定义）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">49</td>
+<td>(* dont_touch="true" *) LUT1 #(.INIT(2'h2)) u_enable_buffer(</td>
+<td style="text-align: left;">用
+LUT1（INIT=2'h2，即输出=输入）做缓冲器，dont_touch 保证不被优化掉。</td>
+</tr>
+<tr>
+<td style="text-align: center;">50</td>
+<td>.I0(rst || (ce &amp;&amp; advance)),.O(lane_enable));</td>
+<td style="text-align: left;">输入是 rst
+或（使能且推进），输出给该路使能。</td>
+</tr>
+<tr>
+<td style="text-align: center;">51</td>
+<td>`else</td>
+<td style="text-align: left;">仿真分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">52</td>
+<td>assign lane_enable=rst || (ce &amp;&amp; advance);</td>
+<td style="text-align: left;">仿真时直接赋值，不需要物理缓冲。</td>
+</tr>
+<tr>
+<td style="text-align: center;">53</td>
+<td>`endif</td>
+<td style="text-align: left;">条件编译结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">54</td>
+<td>reg [35:0] high_part,low_part,offset;</td>
+<td
+style="text-align: left;">初始偏移的三级寄存器：高位部分、低位部分、合成偏移。</td>
+</tr>
+<tr>
+<td style="text-align: center;">55</td>
+<td>(* max_fanout=16 *) reg [35:0] phase_q;</td>
+<td style="text-align: left;">每路相位寄存器本身，限制扇出
+16（要驱动下游多个消费者）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">56</td>
+<td>wire [35:0] ratio_ext={5'b0,ratio_step};</td>
+<td style="text-align: left;">步长零扩展到 36
+位（不左移，用于计算初始偏移）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">57</td>
+<td>wire [36:0] sum={1'b0,phase_q}+{1'b0,step_q};</td>
+<td style="text-align: left;">37 位加法：相位 + 步长（多 1
+位防溢出）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">58</td>
+<td>always @(posedge clk) begin</td>
+<td style="text-align: left;">时序逻辑。</td>
+</tr>
+<tr>
+<td style="text-align: center;">59</td>
+<td>high_part&lt;=ratio_ext*(i/4);</td>
+<td style="text-align: left;">高位部分 = R × (i/4)：把 i 拆成 i/4 与 i%4
+两段，避免 5 位乘法进关键路径。</td>
+</tr>
+<tr>
+<td style="text-align: center;">60</td>
+<td>low_part&lt;=ratio_ext*(i%4);</td>
+<td style="text-align: left;">低位部分 = R × (i%4)。</td>
+</tr>
+<tr>
+<td style="text-align: center;">61</td>
+<td>offset&lt;=(high_part&lt;&lt;2)+low_part;</td>
+<td style="text-align: left;">合成偏移 = (i/4)×4×R + (i%4)×R =
+i×R。论文要求初始值为 0,R,2R,…,31R，这里就是 i×R。</td>
+</tr>
+<tr>
+<td style="text-align: center;">62</td>
+<td>if(lane_enable)begin</td>
+<td style="text-align: left;">使能分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">63</td>
+<td>if(rst) phase_q&lt;=offset;</td>
+<td style="text-align: left;">复位时装载 i×R。</td>
+</tr>
+<tr>
+<td style="text-align: center;">64</td>
+<td>else phase_q&lt;=clear_next ? offset :
+{sum[35]^wrap_block,sum[34:0]};</td>
+<td style="text-align: left;">正常推进时：清零条件成立则重载
+i×R（论文“将 32 路相位累加器的值置为
+0,R,…,31R”）；否则累加，并把溢出位与越块标志异或得到新的 a
+位（论文最高位 a 的处理：a=1 时减 0x800000000 并置 0）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">65</td>
+<td>end</td>
+<td style="text-align: left;">使能分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">66</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">67</td>
+<td>assign phases[i*36 +:36]=phase_q;</td>
+<td style="text-align: left;">输出该路相位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">68</td>
+<td>end</td>
+<td style="text-align: left;">32 路循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">69</td>
+<td>end endgenerate</td>
+<td style="text-align: left;">分支与 generate 结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">70</td>
+<td>endmodule</td>
+<td style="text-align: left;">模块结束。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>第 10 章 farrow_data_select_32.v —— 数据选择：32
+路区间对齐与选数（论文表 1、第 5 个模块）</strong></p>
+<p><strong>10.1 模块职责与论文位置</strong></p>
+<p>论文表 1“32 路 FIFO 读使能控制”与“数据选择模块”：按 b_i 选择第 b_i 路
+FIFO 输出。工程用五级漏斗移位网络实现等价功能，避免 32 路各自 64 选
+1。</p>
+<p><strong>本模块要点：</strong></p>
+<blockquote>
+<p>1. 论文表 1 与“数据选择模块”的等价实现：整数部分 b 决定取哪一组
+FIFO，小数 u 送乘加。</p>
+<p>2. 五级漏斗移位（16→8→4→2→1）把“当前块 32 组 + 下一块 32 组”共 64
+组对齐成 32 个连续区间，避免 32 路各自做 64 选 1 的巨大选择器。</p>
+<p>3. 第 i 路只在前 i+1 组中选数：因为第 i 路的插值点最多比首路落后 i
+个原始区间（Δ=b_i−b_0 ≤ i），这大幅省掉无效逻辑。</p>
+<p>4. 固定 16 倍模式用“快照 + 四级二选一”实现，7
+级流水与可变模式对齐，保证两种模式延迟一致。</p>
+<p>5. 工程取相位 bit29:14 作为 16 位小数送乘加，是相对论文 30
+位小数的精度取舍；对 16 位数据而言 1/65536 的精度已足够。</p>
+</blockquote>
+<p><strong>10.2 逐行代码解释（共 138 行）</strong></p>
+<p>表格三列：行号（与源文件一致）、代码原文（保留缩进）、逐行解释。空行同样列出并标注“（空行）”，保证行号连续、可对照。</p>
+<table>
+<colgroup>
+<col style="width: 6%" />
+<col style="width: 52%" />
+<col style="width: 41%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: center;"><strong>行号</strong></th>
+<th style="text-align: left;"><strong>代码（原始缩进保留）</strong></th>
+<th style="text-align: left;"><strong>逐行解释（结合论文）</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;">1</td>
+<td>`timescale 1ns/1ps</td>
+<td style="text-align: left;">仿真时间单位 1ns、精度 1ps。</td>
+</tr>
+<tr>
+<td style="text-align: center;">2</td>
+<td>// 七级选数流水线，适用于0&lt;步长&lt;=1。</td>
+<td style="text-align: left;">注释：七级选数流水线，适用于 0 &lt; 步长 ≤
+1（只升采样）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">3</td>
+<td>//
+先用五级漏斗移位网络对齐32个连续区间，再让第i路只在前i+1组中选数。</td>
+<td style="text-align: left;">注释：先用五级“漏斗移位网络”把 32
+个连续区间对齐，再让第 i 路只在前 i+1 组中选数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">4</td>
+<td>//
+避免32路各自执行完整64选1；FIFO在第一级读取后即可按原控制释放。</td>
+<td style="text-align: left;">注释：避免 32 路各自做完整 64 选 1；FIFO
+在第一级读取后即可按原控制释放。</td>
+</tr>
+<tr>
+<td style="text-align: center;">5</td>
+<td>module farrow_data_select_32 #(parameter integer
+COEF_W=20,U_W=16,FIXED16=0)(</td>
+<td style="text-align: left;">参数化模块声明：系数 20 位、小数 16
+位、FIXED16 模式选择。</td>
+</tr>
+<tr>
+<td style="text-align: center;">6</td>
+<td>input wire clk,rst,ce,valid_in,</td>
+<td style="text-align: left;">端口：时钟、复位、使能、输入有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">7</td>
+<td>input wire [32*36-1:0] phases,</td>
+<td style="text-align: left;">端口：32 路 × 36 位相位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">8</td>
+<td>input wire [32*4*COEF_W-1:0] head_data,next_data,</td>
+<td style="text-align: left;">端口：缓存当前块与下一块数据。</td>
+</tr>
+<tr>
+<td style="text-align: center;">9</td>
+<td>output wire valid_out,</td>
+<td style="text-align: left;">端口：输出有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">10</td>
+<td>output wire [32*4*COEF_W-1:0] selected_out,</td>
+<td style="text-align: left;">端口：选中的 32 路 × 4 系数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">11</td>
+<td>output wire [32*U_W-1:0] u_out</td>
+<td style="text-align: left;">端口：32 路 × 16 位小数（送乘加）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">12</td>
+<td>);</td>
+<td style="text-align: left;">端口列表结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">13</td>
+<td>localparam integer W=4*COEF_W;</td>
+<td style="text-align: left;">每组系数宽度 W = 4 × 20 = 80 位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">14</td>
+<td>generate if(FIXED16!=0)begin: gen_fixed16</td>
+<td style="text-align: left;">固定 16 倍分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">15</td>
+<td>//
+固定16倍时，首路位于偶数区间起点，每组32点只使用该区间及下一区间。</td>
+<td style="text-align: left;">注释：固定 16
+倍时首路位于偶数区间起点，每组 32 点只使用“该区间及下一区间”。</td>
+</tr>
+<tr>
+<td style="text-align: center;">16</td>
+<td>//
+先同时捕获32个FIFO头，再用四级二选一网络选出一对系数；总延迟保持七级。</td>
+<td style="text-align: left;">注释：先同时捕获 32 个 FIFO
+头，再用四级二选一网络选出一对系数；总延迟保持七级。</td>
+</tr>
+<tr>
+<td style="text-align: center;">17</td>
+<td>(* shreg_extract="no" *) reg [7-1:0] valid_q;</td>
+<td style="text-align: left;">7 级有效流水寄存器。</td>
+</tr>
+<tr>
+<td style="text-align: center;">18</td>
+<td>(* shreg_extract="no", dont_touch="true" *) reg [32*W-1:0]
+snapshot;</td>
+<td style="text-align: left;">32 组系数的“快照”寄存器（32×80=2560
+位），dont_touch 防合并。</td>
+</tr>
+<tr>
+<td style="text-align: center;">19</td>
+<td>(* shreg_extract="no" *) reg [3:0] index1;</td>
+<td style="text-align: left;">第一级选择索引（4 位，对应区间对编号低 4
+位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">20</td>
+<td>(* shreg_extract="no" *) reg [2:0] index2;</td>
+<td style="text-align: left;">第二级索引（3 位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">21</td>
+<td>(* shreg_extract="no" *) reg [1:0] index3;</td>
+<td style="text-align: left;">第三级索引（2 位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">22</td>
+<td>(* shreg_extract="no" *) reg index4;</td>
+<td style="text-align: left;">第四级索引（1 位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">23</td>
+<td>(* shreg_extract="no", dont_touch="true" *) reg [2*W-1:0]
+level1[0:7],level2[0:3],level3[0:1],level4,level5,level6;</td>
+<td style="text-align: left;">四级二选一结果 + 2 级打拍寄存器：level1~3
+是二选一树，level4~6 对齐流水。</td>
+</tr>
+<tr>
+<td style="text-align: center;">24</td>
+<td>always @(posedge clk)begin</td>
+<td style="text-align: left;">时序逻辑。</td>
+</tr>
+<tr>
+<td style="text-align: center;">25</td>
+<td>if(rst)begin</td>
+<td style="text-align: left;">复位分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">26</td>
+<td>valid_q&lt;=0;index1&lt;=0;index2&lt;=0;index3&lt;=0;index4&lt;=0;</td>
+<td style="text-align: left;">有效与四级索引全部清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">27</td>
+<td>end else if(ce)begin</td>
+<td style="text-align: left;">非复位、使能分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">28</td>
+<td>valid_q&lt;={valid_q[5:0],valid_in};</td>
+<td style="text-align: left;">有效流水左移一位，输入有效进入第 0
+级。</td>
+</tr>
+<tr>
+<td style="text-align: center;">29</td>
+<td>index1&lt;=phases[34:31];index2&lt;=index1[2:0];index3&lt;=index2[1:0];index4&lt;=index3[0];</td>
+<td style="text-align: left;">索引逐级流水：第一级取相位
+bit34:31（固定模式下的区间对编号），后级依次降位宽。</td>
+</tr>
+<tr>
+<td style="text-align: center;">30</td>
+<td>end</td>
+<td style="text-align: left;">使能分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">31</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">32</td>
+<td>always @(posedge clk)if(ce)begin</td>
+<td style="text-align: left;">数据通路时序逻辑。</td>
+</tr>
+<tr>
+<td style="text-align: center;">33</td>
+<td>snapshot&lt;=head_data;</td>
+<td style="text-align: left;">快照：把 32 路缓存头数据整体锁进来。</td>
+</tr>
+<tr>
+<td style="text-align: center;">34</td>
+<td>level4&lt;=index4?level3[1]:level3[0];level5&lt;=level4;level6&lt;=level5;</td>
+<td style="text-align: left;">第 4 级按 index4 选 level3
+的高/低半；level5、level6 两级打拍对齐。</td>
+</tr>
+<tr>
+<td style="text-align: center;">35</td>
+<td>end</td>
+<td style="text-align: left;">数据通路块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">36</td>
+<td>genvar k;</td>
+<td style="text-align: left;">genvar：第一级 8 个分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">37</td>
+<td>for(k=0;k&lt;8;k=k+1)begin: gen_level1</td>
+<td style="text-align: left;">生成 8 个二选一分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">38</td>
+<td>always @(posedge
+clk)if(ce)level1[k]&lt;=index1[3]?snapshot[(k+8)*2*W
++:2*W]:snapshot[k*2*W +:2*W];</td>
+<td style="text-align: left;">时序逻辑：按 index1 最高位选快照的前 16
+组或后 16 组（每分支 2×80=160 位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">39</td>
+<td>end</td>
+<td style="text-align: left;">第一级循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">40</td>
+<td>for(k=0;k&lt;4;k=k+1)begin: gen_level2</td>
+<td style="text-align: left;">genvar：第二级 4 个分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">41</td>
+<td>always @(posedge
+clk)if(ce)level2[k]&lt;=index2[2]?level1[k+4]:level1[k];</td>
+<td style="text-align: left;">时序逻辑：按 index2 最高位在 level1[k] 与
+level1[k+4] 之间选。</td>
+</tr>
+<tr>
+<td style="text-align: center;">42</td>
+<td>end</td>
+<td style="text-align: left;">第二级循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">43</td>
+<td>for(k=0;k&lt;2;k=k+1)begin: gen_level3</td>
+<td style="text-align: left;">genvar：第三级 2 个分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">44</td>
+<td>always @(posedge
+clk)if(ce)level3[k]&lt;=index3[1]?level2[k+2]:level2[k];</td>
+<td style="text-align: left;">时序逻辑：按 index3 最高位在 level2[k] 与
+level2[k+2] 之间选。</td>
+</tr>
+<tr>
+<td style="text-align: center;">45</td>
+<td>end</td>
+<td style="text-align: left;">第三级循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">46</td>
+<td>for(k=0;k&lt;32;k=k+1)begin: gen_lane</td>
+<td style="text-align: left;">循环 32 路（gen_lane）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">47</td>
+<td>assign selected_out[k*W +:W]=level6[(k/16)*W +:W];</td>
+<td style="text-align: left;">该路输出取 level6 的第 (k/16)
+段：双数区间与单数区间各一份系数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">48</td>
+<td>// 固定16倍插值时，各路小数位置始终为(k mod 16)/16。</td>
+<td style="text-align: left;">注释：固定 16 倍插值时各路小数位置始终为
+(k mod 16)/16。</td>
+</tr>
+<tr>
+<td style="text-align: center;">49</td>
+<td>//
+直接使用常量可避免实现工具跨路合并相同移位链后造成通道对应关系混乱。</td>
+<td
+style="text-align: left;">注释：直接使用常量可避免实现工具跨路合并相同移位链后造成通道对应关系混乱。</td>
+</tr>
+<tr>
+<td style="text-align: center;">50</td>
+<td>localparam [U_W-1:0] FIXED_FRACTION=(k%16)&lt;&lt;(U_W-4);</td>
+<td style="text-align: left;">小数常量：把 4 位值左移 12
+位（U_W−4），填满 16 位小数的高 4 位，低位补 0，得到精确的 16
+档小数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">51</td>
+<td>assign u_out[k*U_W +:U_W]=FIXED_FRACTION;</td>
+<td style="text-align: left;">输出该路小数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">52</td>
+<td>end</td>
+<td style="text-align: left;">32 路循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">53</td>
+<td>assign valid_out=valid_q[6];</td>
+<td style="text-align: left;">输出有效 = 第 7 级（7 级流水对齐）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">54</td>
+<td>end else begin: gen_variable</td>
+<td style="text-align: left;">可变倍模式分支开始。</td>
+</tr>
+<tr>
+<td style="text-align: center;">55</td>
+<td>(* shreg_extract="no" *) reg [6:0] valid_pipe;</td>
+<td style="text-align: left;">7 级有效流水。</td>
+</tr>
+<tr>
+<td style="text-align: center;">56</td>
+<td>(* shreg_extract="no" *) reg [3:0] shift1;</td>
+<td style="text-align: left;">索引流水第一级（4 位，取区间号低 4
+位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">57</td>
+<td>(* shreg_extract="no" *) reg [2:0] shift2;</td>
+<td style="text-align: left;">第二级（3 位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">58</td>
+<td>(* shreg_extract="no" *) reg [1:0] shift3;</td>
+<td style="text-align: left;">第三级（2 位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">59</td>
+<td>(* shreg_extract="no" *) reg shift4;</td>
+<td style="text-align: left;">第四级（1 位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">60</td>
+<td>wire [5:0] first_interval=phases[35:30];</td>
+<td style="text-align: left;">首路相位的 bit35:30：溢出位 + 5 位整数 =
+当前整数区间号，作为对齐基准。</td>
+</tr>
+<tr>
+<td style="text-align: center;">61</td>
+<td>wire [W-1:0] raw[0:63];</td>
+<td style="text-align: left;">64 组原始数据：当前块 32 组 + 下一块 32
+组。</td>
+</tr>
+<tr>
+<td style="text-align: center;">62</td>
+<td>(* shreg_extract="no" *) reg [W-1:0]
+aligned1[0:47],aligned2[0:39],aligned3[0:35];</td>
+<td style="text-align: left;">第 1~3 级对齐结果：48 / 40 / 36 组。</td>
+</tr>
+<tr>
+<td style="text-align: center;">63</td>
+<td>(* shreg_extract="no" *) reg [W-1:0]
+aligned4[0:33],aligned5[0:31];</td>
+<td style="text-align: left;">第 4~5 级对齐结果：34 / 32 组。</td>
+</tr>
+<tr>
+<td style="text-align: center;">64</td>
+<td>assign valid_out=valid_pipe[6];</td>
+<td style="text-align: left;">输出有效 = 第 7 级。</td>
+</tr>
+<tr>
+<td style="text-align: center;">65</td>
+<td>always @(posedge clk)begin</td>
+<td style="text-align: left;">索引与有效推进时序逻辑。</td>
+</tr>
+<tr>
+<td style="text-align: center;">66</td>
+<td>if(rst)begin
+valid_pipe&lt;=0;shift1&lt;=0;shift2&lt;=0;shift3&lt;=0;shift4&lt;=0;end</td>
+<td style="text-align: left;">复位清零（有效与四级移位索引）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">67</td>
+<td>else if(ce)begin</td>
+<td style="text-align: left;">非复位、使能分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">68</td>
+<td>valid_pipe&lt;={valid_pipe[5:0],valid_in};</td>
+<td style="text-align: left;">有效流水左移一位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">69</td>
+<td>shift1&lt;=first_interval[3:0];shift2&lt;=shift1[2:0];</td>
+<td style="text-align: left;">索引第 1 级取区间号低 4 位；第 2 级降为 3
+位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">70</td>
+<td>shift3&lt;=shift2[1:0];shift4&lt;=shift3[0];</td>
+<td style="text-align: left;">第 3 级降为 2 位；第 4 级降为 1 位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">71</td>
+<td>end</td>
+<td style="text-align: left;">使能分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">72</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">73</td>
+<td>genvar b;</td>
+<td style="text-align: left;">genvar：64 组原始数据。</td>
+</tr>
+<tr>
+<td style="text-align: center;">74</td>
+<td>for(b=0;b&lt;32;b=b+1)begin: gen_raw</td>
+<td style="text-align: left;">循环 32 路生成原始数据对。</td>
+</tr>
+<tr>
+<td style="text-align: center;">75</td>
+<td>assign raw[b]=head_data[b*W +:W];</td>
+<td style="text-align: left;">前 32 组来自当前块 head_data。</td>
+</tr>
+<tr>
+<td style="text-align: center;">76</td>
+<td>assign raw[b+32]=next_data[b*W +:W];</td>
+<td style="text-align: left;">后 32 组来自下一块 next_data。</td>
+</tr>
+<tr>
+<td style="text-align: center;">77</td>
+<td>end</td>
+<td style="text-align: left;">循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">78</td>
+<td>for(b=0;b&lt;48;b=b+1)begin: gen_align1</td>
+<td style="text-align: left;">genvar：第 1 级 48 组。</td>
+</tr>
+<tr>
+<td style="text-align: center;">79</td>
+<td>always @(posedge clk)if(rst)aligned1[b]&lt;=0;</td>
+<td style="text-align: left;">时序逻辑：复位清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">80</td>
+<td>else if(ce)aligned1[b]&lt;=first_interval[4]?raw[b+16]:raw[b];</td>
+<td style="text-align: left;">若区间号第 4 位（=16）为 1 则整体偏移 16
+组取数，否则原样——漏斗移位第一级。</td>
+</tr>
+<tr>
+<td style="text-align: center;">81</td>
+<td>end</td>
+<td style="text-align: left;">循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">82</td>
+<td>for(b=0;b&lt;40;b=b+1)begin: gen_align2</td>
+<td style="text-align: left;">第 2 级 40 组。</td>
+</tr>
+<tr>
+<td style="text-align: center;">83</td>
+<td>always @(posedge clk)if(rst)aligned2[b]&lt;=0;</td>
+<td style="text-align: left;">时序逻辑：复位清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">84</td>
+<td>else if(ce)aligned2[b]&lt;=shift1[3]?aligned1[b+8]:aligned1[b];</td>
+<td style="text-align: left;">再偏移 8 组（第 3 位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">85</td>
+<td>end</td>
+<td style="text-align: left;">循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">86</td>
+<td>for(b=0;b&lt;36;b=b+1)begin: gen_align3</td>
+<td style="text-align: left;">第 3 级 36 组。</td>
+</tr>
+<tr>
+<td style="text-align: center;">87</td>
+<td>always @(posedge clk)if(rst)aligned3[b]&lt;=0;</td>
+<td style="text-align: left;">时序逻辑：复位清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">88</td>
+<td>else if(ce)aligned3[b]&lt;=shift2[2]?aligned2[b+4]:aligned2[b];</td>
+<td style="text-align: left;">再偏移 4 组（第 2 位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">89</td>
+<td>end</td>
+<td style="text-align: left;">循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">90</td>
+<td>for(b=0;b&lt;34;b=b+1)begin: gen_align4</td>
+<td style="text-align: left;">第 4 级 34 组。</td>
+</tr>
+<tr>
+<td style="text-align: center;">91</td>
+<td>always @(posedge clk)if(rst)aligned4[b]&lt;=0;</td>
+<td style="text-align: left;">时序逻辑：复位清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">92</td>
+<td>else if(ce)aligned4[b]&lt;=shift3[1]?aligned3[b+2]:aligned3[b];</td>
+<td style="text-align: left;">再偏移 2 组（第 1 位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">93</td>
+<td>end</td>
+<td style="text-align: left;">循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">94</td>
+<td>for(b=0;b&lt;32;b=b+1)begin: gen_align5</td>
+<td style="text-align: left;">第 5 级 32 组。</td>
+</tr>
+<tr>
+<td style="text-align: center;">95</td>
+<td>always @(posedge clk)if(rst)aligned5[b]&lt;=0;</td>
+<td style="text-align: left;">时序逻辑：复位清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">96</td>
+<td>else if(ce)aligned5[b]&lt;=shift4?aligned4[b+1]:aligned4[b];</td>
+<td style="text-align: left;">再偏移 1 组（第 0 位），最终对齐到连续 32
+组区间。</td>
+</tr>
+<tr>
+<td style="text-align: center;">97</td>
+<td>end</td>
+<td style="text-align: left;">循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">98</td>
+<td></td>
+<td style="text-align: left;">空行。</td>
+</tr>
+<tr>
+<td style="text-align: center;">99</td>
+<td>genvar i,g,j;</td>
+<td style="text-align: left;">genvar：路号 i、分组 g、组内 j。</td>
+</tr>
+<tr>
+<td style="text-align: center;">100</td>
+<td>for(i=0;i&lt;32;i=i+1)begin: gen_select</td>
+<td style="text-align: left;">循环 32 路（gen_select）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">101</td>
+<td>wire [35:0] p=phases[i*36 +:36];</td>
+<td style="text-align: left;">取第 i 路相位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">102</td>
+<td>wire [5:0] delta=p[35:30]-first_interval;</td>
+<td style="text-align: left;">区间差 delta = 该路区间号 −
+首路区间号（0~31），表示该路插值点落后首路多少个原始区间。</td>
+</tr>
+<tr>
+<td style="text-align: center;">103</td>
+<td>(* shreg_extract="no" *) reg [4:0]
+index1,index2,index3,index4,index5;</td>
+<td style="text-align: left;">5 级索引寄存器。</td>
+</tr>
+<tr>
+<td style="text-align: center;">104</td>
+<td>(* shreg_extract="no" *) reg [U_W-1:0] u1,u2,u3,u4,u5,u6,u7;</td>
+<td style="text-align: left;">7 级小数延迟寄存器。</td>
+</tr>
+<tr>
+<td style="text-align: center;">105</td>
+<td>(* shreg_extract="no" *) reg [1:0] final_group;</td>
+<td style="text-align: left;">最终分组选择寄存器（2 位，4 组中选
+1）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">106</td>
+<td>(* shreg_extract="no" *) reg [W-1:0] result_q;</td>
+<td style="text-align: left;">选择结果寄存器。</td>
+</tr>
+<tr>
+<td style="text-align: center;">107</td>
+<td>wire [W-1:0] partial[0:3];</td>
+<td style="text-align: left;">4 个分组的部分结果。</td>
+</tr>
+<tr>
+<td style="text-align: center;">108</td>
+<td>for(g=0;g&lt;4;g=g+1)begin: gen_group</td>
+<td style="text-align: left;">循环 4 个分组。</td>
+</tr>
+<tr>
+<td style="text-align: center;">109</td>
+<td>if(g*8&lt;=i)begin: gen_used</td>
+<td style="text-align: left;">只生成“该路可能用到”的分组（g*8 ≤ i）：第
+i 路最多只在前 i+1 组里选数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">110</td>
+<td>wire [W-1:0] words[0:7];</td>
+<td style="text-align: left;">组内 8 个候选。</td>
+</tr>
+<tr>
+<td style="text-align: center;">111</td>
+<td>(* shreg_extract="no" *) reg [W-1:0] word_q;</td>
+<td style="text-align: left;">组内选择结果寄存器。</td>
+</tr>
+<tr>
+<td style="text-align: center;">112</td>
+<td>for(j=0;j&lt;8;j=j+1)begin: gen_word</td>
+<td style="text-align: left;">循环组内 8 个位置。</td>
+</tr>
+<tr>
+<td style="text-align: center;">113</td>
+<td>if(g*8+j&lt;=i)assign words[j]=aligned5[g*8+j];</td>
+<td style="text-align: left;">若该位置有效则取对齐数据。</td>
+</tr>
+<tr>
+<td style="text-align: center;">114</td>
+<td>else assign words[j]={W{1'b0}};</td>
+<td style="text-align: left;">否则补 0（避免越界）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">115</td>
+<td>end</td>
+<td style="text-align: left;">组内循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">116</td>
+<td>always @(posedge clk)if(rst)word_q&lt;=0;</td>
+<td style="text-align: left;">时序逻辑：复位清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">117</td>
+<td>else if(ce)word_q&lt;=words[index5[2:0]];</td>
+<td style="text-align: left;">按索引低 3 位在 8 个候选中做 8 选 1。</td>
+</tr>
+<tr>
+<td style="text-align: center;">118</td>
+<td>assign partial[g]=word_q;</td>
+<td style="text-align: left;">该组结果输出。</td>
+</tr>
+<tr>
+<td style="text-align: center;">119</td>
+<td>end else begin: gen_unused</td>
+<td style="text-align: left;">未使用分组分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">120</td>
+<td>assign partial[g]={W{1'b0}};</td>
+<td style="text-align: left;">补 0。</td>
+</tr>
+<tr>
+<td style="text-align: center;">121</td>
+<td>end</td>
+<td style="text-align: left;">分组分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">122</td>
+<td>end</td>
+<td style="text-align: left;">分组循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">123</td>
+<td>always @(posedge clk)begin</td>
+<td style="text-align: left;">索引、小数、结果流水时序逻辑。</td>
+</tr>
+<tr>
+<td style="text-align: center;">124</td>
+<td>if(rst)begin</td>
+<td style="text-align: left;">复位分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">125</td>
+<td>index1&lt;=0;index2&lt;=0;index3&lt;=0;index4&lt;=0;index5&lt;=0;</td>
+<td style="text-align: left;">5 级索引清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">126</td>
+<td>u1&lt;=0;u2&lt;=0;u3&lt;=0;u4&lt;=0;u5&lt;=0;u6&lt;=0;u7&lt;=0;</td>
+<td style="text-align: left;">7 级小数清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">127</td>
+<td>final_group&lt;=0;result_q&lt;=0;</td>
+<td style="text-align: left;">分组选择与结果清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">128</td>
+<td>end else if(ce)begin</td>
+<td style="text-align: left;">非复位、使能分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">129</td>
+<td>index1&lt;=delta[4:0];index2&lt;=index1;index3&lt;=index2;index4&lt;=index3;index5&lt;=index4;</td>
+<td style="text-align: left;">索引第一级 = delta 低 5
+位，之后逐级流水。</td>
+</tr>
+<tr>
+<td style="text-align: center;">130</td>
+<td>u1&lt;=p[29
+-:U_W];u2&lt;=u1;u3&lt;=u2;u4&lt;=u3;u5&lt;=u4;u6&lt;=u5;u7&lt;=u6;</td>
+<td style="text-align: left;">小数取相位 bit29:14（16 位，即论文 30
+位小数的高 16 位）——工程对论文 30 位小数的精度取舍，16 位对 16
+位数据已足够。</td>
+</tr>
+<tr>
+<td style="text-align: center;">131</td>
+<td>final_group&lt;=index5[4:3];result_q&lt;=partial[final_group];</td>
+<td style="text-align: left;">最终分组 = 索引第 5 级 bit4:3（4 组中选
+1）；用分组号在 4 个部分结果中选 1。</td>
+</tr>
+<tr>
+<td style="text-align: center;">132</td>
+<td>end</td>
+<td style="text-align: left;">使能分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">133</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">134</td>
+<td>assign selected_out[i*W +:W]=result_q;</td>
+<td style="text-align: left;">输出该路选中系数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">135</td>
+<td>assign u_out[i*U_W +:U_W]=u7;</td>
+<td style="text-align: left;">输出该路小数延迟 u7。</td>
+</tr>
+<tr>
+<td style="text-align: center;">136</td>
+<td>end</td>
+<td style="text-align: left;">32 路循环结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">137</td>
+<td>end endgenerate</td>
+<td style="text-align: left;">分支与 generate 结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">138</td>
+<td>endmodule</td>
+<td style="text-align: left;">模块结束。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>第 11 章 farrow_mac_32.v —— 乘和累加顶层：32 路并行（论文第 6
+个模块、图 9）</strong></p>
+<p><strong>11.1 模块职责与论文位置</strong></p>
+<p>论文图 9“乘和累加模块计算过程”：把选中系数与小数 u 做 Horner
+乘加，输出插值样本。</p>
+<p><strong>本模块要点：</strong></p>
+<blockquote>
+<p>1. 32 路并行乘加的外壳：有效标志走 15 级流水，与每路 15
+级数据流水严格对齐。</p>
+<p>2. shreg_extract=no 禁止把有效链综合成
+SRL，否则级数可能被重新时序优化，门级仿真与 RTL 不符。</p>
+</blockquote>
+<p><strong>11.2 逐行代码解释（共 27 行）</strong></p>
+<p>表格三列：行号（与源文件一致）、代码原文（保留缩进）、逐行解释。空行同样列出并标注“（空行）”，保证行号连续、可对照。</p>
+<table>
+<colgroup>
+<col style="width: 6%" />
+<col style="width: 52%" />
+<col style="width: 41%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: center;"><strong>行号</strong></th>
+<th style="text-align: left;"><strong>代码（原始缩进保留）</strong></th>
+<th style="text-align: left;"><strong>逐行解释（结合论文）</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;">1</td>
+<td>// 实例化32个霍纳乘加单元，并行计算32个插值样本。</td>
+<td style="text-align: left;">注释：例化 32 个霍纳乘加单元，并行计算 32
+个插值样本（论文图 9 的 32 路乘和累加）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">2</td>
+<td>`timescale 1ns/1ps</td>
+<td style="text-align: left;">仿真时间单位 1ns、精度 1ps。</td>
+</tr>
+<tr>
+<td style="text-align: center;">3</td>
+<td>module farrow_mac_32 #(</td>
+<td style="text-align: left;">参数化模块声明。</td>
+</tr>
+<tr>
+<td style="text-align: center;">4</td>
+<td>parameter integer DATA_W=16,COEF_W=DATA_W+4,U_W=16</td>
+<td style="text-align: left;">参数：数据 16 位、系数 20 位、小数 16
+位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">5</td>
+<td>) (</td>
+<td style="text-align: left;">参数列表结束，端口开始。</td>
+</tr>
+<tr>
+<td style="text-align: center;">6</td>
+<td>input wire clk,rst,ce,valid_in,</td>
+<td style="text-align: left;">端口：时钟、复位、使能、输入有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">7</td>
+<td>input wire [32*4*COEF_W-1:0] coefficients,</td>
+<td style="text-align: left;">端口：32 路 × 4 系数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">8</td>
+<td>input wire [32*U_W-1:0] fractions,</td>
+<td style="text-align: left;">端口：32 路 × 16 位小数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">9</td>
+<td>output wire valid_out,</td>
+<td style="text-align: left;">端口：输出有效。</td>
+</tr>
+<tr>
+<td style="text-align: center;">10</td>
+<td>output wire [32*DATA_W-1:0] samples_out</td>
+<td style="text-align: left;">端口：32 路 × 16 位样本输出。</td>
+</tr>
+<tr>
+<td style="text-align: center;">11</td>
+<td>);</td>
+<td style="text-align: left;">端口列表结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">12</td>
+<td>//
+有效信号必须与15级数据流水线逐拍对齐，禁止综合为移位寄存器原语。</td>
+<td style="text-align: left;">注释：有效信号必须与 15
+级数据流水线逐拍对齐，禁止综合成移位寄存器原语（SRL）——SRL
+会改变延迟级数，导致门级仿真与 RTL 不符。</td>
+</tr>
+<tr>
+<td style="text-align: center;">13</td>
+<td>(* shreg_extract="no" *) reg [14:0] valid_pipe;</td>
+<td style="text-align: left;">15 级有效流水寄存器。</td>
+</tr>
+<tr>
+<td style="text-align: center;">14</td>
+<td>assign valid_out=valid_pipe[14];</td>
+<td style="text-align: left;">输出有效取第 15 级。</td>
+</tr>
+<tr>
+<td style="text-align: center;">15</td>
+<td>always @(posedge clk) begin</td>
+<td style="text-align: left;">时序逻辑。</td>
+</tr>
+<tr>
+<td style="text-align: center;">16</td>
+<td>if(rst) valid_pipe&lt;=0;</td>
+<td style="text-align: left;">复位清零。</td>
+</tr>
+<tr>
+<td style="text-align: center;">17</td>
+<td>else if(ce) valid_pipe&lt;={valid_pipe[13:0],valid_in};</td>
+<td style="text-align: left;">使能时逐级推进有效标志。</td>
+</tr>
+<tr>
+<td style="text-align: center;">18</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">19</td>
+<td>genvar i;</td>
+<td style="text-align: left;">genvar：32 路。</td>
+</tr>
+<tr>
+<td style="text-align: center;">20</td>
+<td>generate for(i=0;i&lt;32;i=i+1) begin: gen_mac</td>
+<td style="text-align: left;">循环生成 32 个乘加单元。</td>
+</tr>
+<tr>
+<td style="text-align: center;">21</td>
+<td>paper32_horner_lane #(.DATA_W(DATA_W),.COEF_W(COEF_W),.U_W(U_W))
+u_lane(</td>
+<td style="text-align: left;">例化单路霍纳乘加单元。</td>
+</tr>
+<tr>
+<td style="text-align: center;">22</td>
+<td>.clk(clk),.rst(rst),.ce(ce),</td>
+<td style="text-align: left;">时钟、复位、使能。</td>
+</tr>
+<tr>
+<td style="text-align: center;">23</td>
+<td>.coefficients(coefficients[i*4*COEF_W +:4*COEF_W]),</td>
+<td style="text-align: left;">把该路的 4 个系数切出来。</td>
+</tr>
+<tr>
+<td style="text-align: center;">24</td>
+<td>.u(fractions[i*U_W +:U_W]),</td>
+<td style="text-align: left;">把该路的 16 位小数切出来。</td>
+</tr>
+<tr>
+<td style="text-align: center;">25</td>
+<td>.sample_out(samples_out[i*DATA_W +:DATA_W]));</td>
+<td style="text-align: left;">输出接该路样本总线。</td>
+</tr>
+<tr>
+<td style="text-align: center;">26</td>
+<td>end endgenerate</td>
+<td style="text-align: left;">循环与 generate 结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">27</td>
+<td>endmodule</td>
+<td style="text-align: left;">模块结束。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>第 12 章 farrow_horner_lane.v —— 单路霍纳乘加与精确除
+6（论文式 8 的 ×C）</strong></p>
+<p><strong>12.1 模块职责与论文位置</strong></p>
+<p>论文式(8) 的 C 矩阵乘法 f(u)=c3·u³+c2·u²+c1·u+c0。工程用 Horner
+展开，并用三段基 64 长除法精确除以 6，把乘 6 定标还原。</p>
+<p><strong>本模块要点：</strong></p>
+<blockquote>
+<p>1. 论文式(8) 的 ×C 部分：f(u)=c3·u³+c2·u²+c1·u+c0，用 Horner
+展开成三次“乘—加”。</p>
+<p>2. 每次乘法占 2 级流水（DSP 输出再打一拍），加 1 级，共 15
+级；系数与小数各有对齐延迟链。</p>
+<p>3. 末端三段基 64 长除法把 18 位绝对值精确除以 6，还原 1/6 定标；商 18
+位、带符号恢复与饱和保护。</p>
+<p>4. 所有延迟链都标 shreg_extract=no：这是门级仿真与 RTL 一致的前提，v6
+版本正是靠这一条根治了 SRL 缺级撕裂。</p>
+<p>5. 数据流水线不复位，只靠 valid
+旗标屏蔽初始未知值，显著缩小门级复位网络与 SDF 规模。</p>
+</blockquote>
+<p><strong>12.2 逐行代码解释（共 80 行）</strong></p>
+<p>表格三列：行号（与源文件一致）、代码原文（保留缩进）、逐行解释。空行同样列出并标注“（空行）”，保证行号连续、可对照。</p>
+<table>
+<colgroup>
+<col style="width: 6%" />
+<col style="width: 52%" />
+<col style="width: 41%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: center;"><strong>行号</strong></th>
+<th style="text-align: left;"><strong>代码（原始缩进保留）</strong></th>
+<th style="text-align: left;"><strong>逐行解释（结合论文）</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: center;">1</td>
+<td>`timescale 1ns/1ps</td>
+<td style="text-align: left;">仿真时间单位 1ns、精度 1ps。</td>
+</tr>
+<tr>
+<td style="text-align: center;">2</td>
+<td>//
+十五级霍纳流水线。首级本地输入、三组两级乘法及一级加法、五级缩放。</td>
+<td
+style="text-align: left;">注释：十五级霍纳流水线。首级本地输入、三组“两级乘法
++ 一级加法”、五级缩放。</td>
+</tr>
+<tr>
+<td style="text-align: center;">3</td>
+<td>//
+每次乘法采用两个流水级，加法独立寄存；末端使用三段基64长除法精确除以6。</td>
+<td style="text-align: left;">注释：每次乘法两个流水级；末端用“三段基 64
+长除法”精确除以 6。</td>
+</tr>
+<tr>
+<td style="text-align: center;">4</td>
+<td>module paper32_horner_lane #(</td>
+<td style="text-align: left;">参数化模块声明。</td>
+</tr>
+<tr>
+<td style="text-align: center;">5</td>
+<td>parameter integer DATA_W=16, COEF_W=DATA_W+4, U_W=16,</td>
+<td style="text-align: left;">参数：数据 16 位、系数 20 位、小数 16
+位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">6</td>
+<td>parameter integer ACC_W=COEF_W+2</td>
+<td style="text-align: left;">参数：累加器宽度 = 系数位宽 + 2 = 22
+位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">7</td>
+<td>)(</td>
+<td style="text-align: left;">参数列表结束，端口列表开始。</td>
+</tr>
+<tr>
+<td style="text-align: center;">8</td>
+<td>input wire clk,rst,ce,</td>
+<td style="text-align: left;">端口：时钟、复位、使能。</td>
+</tr>
+<tr>
+<td style="text-align: center;">9</td>
+<td>input wire [4*COEF_W-1:0] coefficients,</td>
+<td style="text-align: left;">端口：该路的 4 个系数（c3,c2,c1,c0，已乘
+6）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">10</td>
+<td>input wire [U_W-1:0] u,</td>
+<td style="text-align: left;">端口：该路 16 位小数 u。</td>
+</tr>
+<tr>
+<td style="text-align: center;">11</td>
+<td>output reg signed [DATA_W-1:0] sample_out</td>
+<td style="text-align: left;">端口：该路 16 位有符号样本输出。</td>
+</tr>
+<tr>
+<td style="text-align: center;">12</td>
+<td>);</td>
+<td style="text-align: left;">端口列表结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">13</td>
+<td>localparam integer PROD_W=ACC_W+U_W+1;</td>
+<td style="text-align: left;">乘积位宽 = 22 + 16 + 1 = 39 位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">14</td>
+<td>(* dont_touch="true" *) reg [4*COEF_W-1:0] local_coefficients;</td>
+<td style="text-align: left;">本地系数寄存器，dont_touch：防止综合把 32
+路相同系数合并成一个跨芯片高扇出网络。</td>
+</tr>
+<tr>
+<td style="text-align: center;">15</td>
+<td>(* dont_touch="true" *) reg [U_W-1:0] local_u;</td>
+<td style="text-align: left;">本地小数寄存器，同样 dont_touch。</td>
+</tr>
+<tr>
+<td style="text-align: center;">16</td>
+<td>wire signed [COEF_W-1:0] c3=local_coefficients[0*COEF_W
++:COEF_W];</td>
+<td style="text-align: left;">拆出 c3（系数段 0，u³ 系数）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">17</td>
+<td>wire signed [COEF_W-1:0] c2=local_coefficients[1*COEF_W
++:COEF_W];</td>
+<td style="text-align: left;">拆出 c2（u² 系数）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">18</td>
+<td>wire signed [COEF_W-1:0] c1=local_coefficients[2*COEF_W
++:COEF_W];</td>
+<td style="text-align: left;">拆出 c1（u 系数）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">19</td>
+<td>wire signed [COEF_W-1:0] c0=local_coefficients[3*COEF_W
++:COEF_W];</td>
+<td style="text-align: left;">拆出 c0（常数项）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">20</td>
+<td>(* use_dsp="yes" *) reg signed [PROD_W-1:0] m1,m2,m3;</td>
+<td style="text-align: left;">三个乘法结果，强制用
+DSP（use_dsp=yes）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">21</td>
+<td>reg signed [PROD_W-1:0] m1_delay,m2_delay,m3_delay;</td>
+<td style="text-align: left;">乘法第二级寄存：DSP
+输出再打一拍，凑成“每次乘法两级流水”。</td>
+</tr>
+<tr>
+<td style="text-align: center;">22</td>
+<td>(* keep="true" *) reg signed [ACC_W-1:0] h1,h2,h3;</td>
+<td style="text-align: left;">三个霍纳中间和 h1/h2/h3，keep
+防止被优化。</td>
+</tr>
+<tr>
+<td style="text-align: center;">23</td>
+<td>wire signed [ACC_W-1:0] q1=m1_delay&gt;&gt;&gt;U_W;</td>
+<td style="text-align: left;">第一次乘法结果右移 16 位（q1），消去 u 的
+2^16 定标。</td>
+</tr>
+<tr>
+<td style="text-align: center;">24</td>
+<td>wire signed [ACC_W-1:0] q2=m2_delay&gt;&gt;&gt;U_W;</td>
+<td style="text-align: left;">第二次乘法结果右移 16 位（q2）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">25</td>
+<td>wire signed [ACC_W-1:0] q3=m3_delay&gt;&gt;&gt;U_W;</td>
+<td style="text-align: left;">第三次乘法结果右移 16 位（q3）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">26</td>
+<td>//
+保留各路本地系数寄存器，避免综合将16路相同系数合并成跨芯片的高扇出网络。</td>
+<td style="text-align: left;">注释：保留每路本地系数寄存器，避免综合把
+16 路相同系数合并成跨芯片高扇出网络。</td>
+</tr>
+<tr>
+<td style="text-align: center;">27</td>
+<td>(* dont_touch="true" *) reg signed [COEF_W-1:0]
+c2_d1,c2_d2,c1_d1,c1_d2,c1_d3,c1_d4,c1_d5;</td>
+<td style="text-align: left;">c2 的 2 级延迟链、c1 的 5
+级延迟链：把系数对齐到对应乘法的时刻。</td>
+</tr>
+<tr>
+<td style="text-align: center;">28</td>
+<td>(* dont_touch="true" *) reg signed [COEF_W-1:0]
+c0_d1,c0_d2,c0_d3,c0_d4,c0_d5,c0_d6,c0_d7,c0_d8;</td>
+<td style="text-align: left;">c0 的 8
+级延迟链（对齐到第三次乘法结果）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">29</td>
+<td>//
+这些寄存器负责保持同一笔数据的系数、小数位置和部分和严格对齐。</td>
+<td
+style="text-align: left;">注释：这些寄存器负责让“同一笔数据的系数、小数位置、部分和”严格对齐。</td>
+</tr>
+<tr>
+<td style="text-align: center;">30</td>
+<td>// 禁止提取为移位寄存器，避免实现后仿真中各条延迟链被分别重构。</td>
+<td
+style="text-align: left;">注释：禁止提取为移位寄存器（shreg_extract=no），避免实现后仿真中各条延迟链被分别重构、级数不一致——v6
+修复撕裂 bug 的核心措施。</td>
+</tr>
+<tr>
+<td style="text-align: center;">31</td>
+<td>(* shreg_extract="no" *) reg [U_W-1:0]
+u_d1,u_d2,u_d3,u_d4,u_d5,u_d6;</td>
+<td style="text-align: left;">u 的 6 级延迟链，供三次乘法依次使用。</td>
+</tr>
+<tr>
+<td style="text-align: center;">32</td>
+<td>(* shreg_extract="no" *) reg [17:0] magnitude;</td>
+<td style="text-align: left;">除法器输入：h3 的绝对值低 18 位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">33</td>
+<td>(* shreg_extract="no" *) reg [11:0] magnitude_low12;</td>
+<td style="text-align: left;">绝对值低 12 位缓存。</td>
+</tr>
+<tr>
+<td style="text-align: center;">34</td>
+<td>(* shreg_extract="no" *) reg [5:0] magnitude_low6;</td>
+<td style="text-align: left;">绝对值低 6 位缓存。</td>
+</tr>
+<tr>
+<td style="text-align: center;">35</td>
+<td>(* shreg_extract="no" *) reg [5:0] quotient_high6;</td>
+<td style="text-align: left;">商的第 1 段（高 6 位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">36</td>
+<td>(* shreg_extract="no" *) reg [11:0] quotient_high12;</td>
+<td style="text-align: left;">商的高 12 位缓存。</td>
+</tr>
+<tr>
+<td style="text-align: center;">37</td>
+<td>(* shreg_extract="no" *) reg [2:0]
+remainder_stage1,remainder_stage2;</td>
+<td style="text-align: left;">第 1 段与第 2 段余数（各 3 位）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">38</td>
+<td>(* shreg_extract="no" *) reg [17:0] quotient;</td>
+<td style="text-align: left;">18 位商最终结果。</td>
+</tr>
+<tr>
+<td style="text-align: center;">39</td>
+<td>wire [8:0]
+divide_value_stage2={remainder_stage1,magnitude_low12[11:6]};</td>
+<td style="text-align: left;">第 2 段被除数：{第1段余数,
+低12位的高6位}，9 位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">40</td>
+<td>wire [8:0]
+divide_value_stage3={remainder_stage2,magnitude_low6};</td>
+<td style="text-align: left;">第 3 段被除数：{第2段余数, 低6位}，9
+位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">41</td>
+<td>wire [5:0] quotient_stage2=divide_value_stage2/9'd6;</td>
+<td style="text-align: left;">第 2 段商 = 9 位除以 6，取 6 位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">42</td>
+<td>wire [5:0] quotient_stage3=divide_value_stage3/9'd6;</td>
+<td style="text-align: left;">第 3 段商 = 9 位除以 6。</td>
+</tr>
+<tr>
+<td style="text-align: center;">43</td>
+<td>(* shreg_extract="no" *) reg
+negative_d1,negative_d2,negative_d3,negative_d4;</td>
+<td style="text-align: left;">符号延迟链（4 级）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">44</td>
+<td>(* shreg_extract="no" *) reg
+saturated_d1,saturated_d2,saturated_d3,saturated_d4;</td>
+<td style="text-align: left;">饱和标志延迟链（4 级）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">45</td>
+<td>wire [ACC_W-1:0] h3_absolute=h3[ACC_W-1] ? (~$unsigned(h3)+1'b1) :
+$unsigned(h3);</td>
+<td style="text-align: left;">h3 取绝对值：负数则取反加 1。</td>
+</tr>
+<tr>
+<td style="text-align: center;">46</td>
+<td>//
+196608=3*65536。绝对值达到该门限时，除以6后的结果超出16位有符号范围。</td>
+<td style="text-align: left;">注释：196608 =
+3×65536。绝对值达到该门限时，除以 6 后的结果超出 16
+位有符号范围，必须饱和。</td>
+</tr>
+<tr>
+<td style="text-align: center;">47</td>
+<td>wire h3_saturated=(|h3_absolute[ACC_W-1:18]) ||
+(&amp;h3_absolute[17:16]);</td>
+<td style="text-align: left;">饱和判断：绝对值高于 18 位的部分非零，或
+bit17:16 全 1（即 ≥196608）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">48</td>
+<td>//
+把18位绝对值分成三个6位数字。每一级只完成一次小位宽的除6和取余，</td>
+<td style="text-align: left;">注释：把 18 位绝对值分成三个 6
+位“数字”，每级只做一次小位宽除 6 和取余。</td>
+</tr>
+<tr>
+<td style="text-align: center;">49</td>
+<td>//
+等价于完整的无符号长除法，并避免单周期18位常数乘法形成较长进位链。</td>
+<td
+style="text-align: left;">注释（续）：等价于完整无符号长除法，避免单周期
+18 位常数乘法形成长进位链。</td>
+</tr>
+<tr>
+<td style="text-align: center;">50</td>
+<td>always @(posedge clk) begin</td>
+<td style="text-align: left;">时序逻辑。</td>
+</tr>
+<tr>
+<td style="text-align: center;">51</td>
+<td>// 数据流水线不使用复位。valid_out在这些级全部填满前保持为0，</td>
+<td style="text-align: left;">注释：数据流水线不做复位——valid_out
+在这些级填满前保持 0，初始未知值不会变成有效输出。</td>
+</tr>
+<tr>
+<td style="text-align: center;">52</td>
+<td>//
+因而初始未知值不会成为有效输出，同时可显著缩小门级复位网络和SDF。</td>
+<td style="text-align: left;">注释（续）：同时可大幅缩小门级复位网络与
+SDF 文件。</td>
+</tr>
+<tr>
+<td style="text-align: center;">53</td>
+<td>if(ce) begin</td>
+<td style="text-align: left;">使能分支。</td>
+</tr>
+<tr>
+<td style="text-align: center;">54</td>
+<td>local_coefficients&lt;=coefficients;local_u&lt;=u;</td>
+<td style="text-align: left;">本地寄存系数与小数（第一级）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">55</td>
+<td>m1&lt;=$signed(c3)*$signed({1'b0,local_u});</td>
+<td style="text-align: left;">m1 = c3 × u（Horner 第一乘）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">56</td>
+<td>m1_delay&lt;=m1;h1&lt;=q1+$signed(c2_d2);</td>
+<td style="text-align: left;">m1 打拍；h1 = q1 + c2 = c3·u + c2。</td>
+</tr>
+<tr>
+<td style="text-align: center;">57</td>
+<td>m2&lt;=h1*$signed({1'b0,u_d3});</td>
+<td style="text-align: left;">m2 = h1 × u（第二乘）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">58</td>
+<td>m2_delay&lt;=m2;h2&lt;=q2+$signed(c1_d5);</td>
+<td style="text-align: left;">m2 打拍；h2 = q2 + c1 = c3·u² + c2·u +
+c1。</td>
+</tr>
+<tr>
+<td style="text-align: center;">59</td>
+<td>m3&lt;=h2*$signed({1'b0,u_d6});</td>
+<td style="text-align: left;">m3 = h2 × u（第三乘）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">60</td>
+<td>m3_delay&lt;=m3;h3&lt;=q3+$signed(c0_d8);</td>
+<td style="text-align: left;">m3 打拍；h3 = q3 + c0 = c3·u³ + c2·u² +
+c1·u + c0，即论文式(8) 的 f(u) 乘 6 之后的值。</td>
+</tr>
+<tr>
+<td style="text-align: center;">61</td>
+<td>c2_d1&lt;=c2;c2_d2&lt;=c2_d1;c1_d1&lt;=c1;c1_d2&lt;=c1_d1;c1_d3&lt;=c1_d2;c1_d4&lt;=c1_d3;c1_d5&lt;=c1_d4;</td>
+<td style="text-align: left;">c2 与 c1 的延迟链推进。</td>
+</tr>
+<tr>
+<td style="text-align: center;">62</td>
+<td>c0_d1&lt;=c0;c0_d2&lt;=c0_d1;c0_d3&lt;=c0_d2;c0_d4&lt;=c0_d3;c0_d5&lt;=c0_d4;c0_d6&lt;=c0_d5;c0_d7&lt;=c0_d6;c0_d8&lt;=c0_d7;</td>
+<td style="text-align: left;">c0 的 8 级延迟链推进。</td>
+</tr>
+<tr>
+<td style="text-align: center;">63</td>
+<td>u_d1&lt;=local_u;u_d2&lt;=u_d1;u_d3&lt;=u_d2;u_d4&lt;=u_d3;u_d5&lt;=u_d4;u_d6&lt;=u_d5;</td>
+<td style="text-align: left;">u 的 6 级延迟链推进。</td>
+</tr>
+<tr>
+<td style="text-align: center;">64</td>
+<td>magnitude&lt;=h3_absolute[17:0];</td>
+<td style="text-align: left;">取 h3 绝对值的低 18 位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">65</td>
+<td>negative_d1&lt;=h3[ACC_W-1];</td>
+<td style="text-align: left;">记录 h3 的符号。</td>
+</tr>
+<tr>
+<td style="text-align: center;">66</td>
+<td>saturated_d1&lt;=h3_saturated;</td>
+<td style="text-align: left;">记录饱和标志。</td>
+</tr>
+<tr>
+<td style="text-align: center;">67</td>
+<td>quotient_high6&lt;=magnitude[17:12]/6;</td>
+<td style="text-align: left;">第 1 段除 6：高 6 位除以 6，得商的高 6
+位。</td>
+</tr>
+<tr>
+<td style="text-align: center;">68</td>
+<td>remainder_stage1&lt;=magnitude[17:12]%6;</td>
+<td style="text-align: left;">第 1 段余数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">69</td>
+<td>magnitude_low12&lt;=magnitude[11:0];</td>
+<td style="text-align: left;">低 12 位缓存。</td>
+</tr>
+<tr>
+<td style="text-align: center;">70</td>
+<td>quotient_high12&lt;={quotient_high6,quotient_stage2};</td>
+<td style="text-align: left;">拼出高 12 位商 = {第1段商, 第2段商}。</td>
+</tr>
+<tr>
+<td style="text-align: center;">71</td>
+<td>remainder_stage2&lt;=divide_value_stage2%6;</td>
+<td style="text-align: left;">第 2 段余数。</td>
+</tr>
+<tr>
+<td style="text-align: center;">72</td>
+<td>magnitude_low6&lt;=magnitude_low12[5:0];</td>
+<td style="text-align: left;">低 6 位缓存。</td>
+</tr>
+<tr>
+<td style="text-align: center;">73</td>
+<td>quotient&lt;={quotient_high12,quotient_stage3};</td>
+<td style="text-align: left;">拼出 18 位商 = {高12位商, 第3段商}。</td>
+</tr>
+<tr>
+<td style="text-align: center;">74</td>
+<td>negative_d2&lt;=negative_d1;negative_d3&lt;=negative_d2;negative_d4&lt;=negative_d3;</td>
+<td style="text-align: left;">符号延迟链推进（d2~d4）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">75</td>
+<td>saturated_d2&lt;=saturated_d1;saturated_d3&lt;=saturated_d2;saturated_d4&lt;=saturated_d3;</td>
+<td style="text-align: left;">饱和标志延迟链推进（d2~d4）。</td>
+</tr>
+<tr>
+<td style="text-align: center;">76</td>
+<td>sample_out&lt;=saturated_d4 ? (negative_d4?16'sh8000:16'sh7fff)
+:</td>
+<td style="text-align: left;">最终输出：饱和则钳位到 ±32767/32768。</td>
+</tr>
+<tr>
+<td style="text-align: center;">77</td>
+<td>(negative_d4?-$signed(quotient[15:0]):$signed(quotient[15:0]));</td>
+<td style="text-align: left;">否则按符号恢复正负，取商的低 16
+位作为样本——除以 6 恢复了论文系数的 1/6 定标。</td>
+</tr>
+<tr>
+<td style="text-align: center;">78</td>
+<td>end</td>
+<td style="text-align: left;">使能分支结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">79</td>
+<td>end</td>
+<td style="text-align: left;">时序块结束。</td>
+</tr>
+<tr>
+<td style="text-align: center;">80</td>
+<td>endmodule</td>
+<td style="text-align: left;">模块结束。</td>
+</tr>
+</tbody>
+</table>
+<p><strong>第 13 章 论文对照总表、关键设计决策与复现结论</strong></p>
+<p><strong>13.1 论文与本工程的逐项对照</strong></p>
+<table>
+<colgroup>
+<col style="width: 16%" />
+<col style="width: 27%" />
+<col style="width: 36%" />
+<col style="width: 19%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: left;"><strong>维度</strong></th>
+<th style="text-align: left;"><strong>论文</strong></th>
+<th style="text-align: left;"><strong>本工程</strong></th>
+<th style="text-align: left;"><strong>判定</strong></th>
+</tr>
+<tr>
+<th style="text-align: left;">插值核</th>
+<th style="text-align: left;">立方拉格朗日，B 矩阵式(8)</th>
+<th style="text-align: left;">差分形式，代数展开 = B 矩阵×6</th>
+<th style="text-align: left;">一致</th>
+</tr>
+<tr>
+<th style="text-align: left;">相位格式</th>
+<th style="text-align: left;">36 位：1 位 a + 5 位 b + 30 位 u</th>
+<th style="text-align: left;">36 位：bit35 a + bit34:30 b + bit29:0
+u</th>
+<th style="text-align: left;">一致</th>
+</tr>
+<tr>
+<th style="text-align: left;">量化公式</th>
+<th style="text-align: left;">R = ⌊r × 2^30⌋</th>
+<th style="text-align: left;">ratio_step = r×2^30，范围 (0, 2^30]</th>
+<th style="text-align: left;">一致</th>
+</tr>
+<tr>
+<th style="text-align: left;">每拍相位增量</th>
+<th style="text-align: left;">32r（式 13、14）</th>
+<th style="text-align: left;">{ratio_step,5'b0} = 32R</th>
+<th style="text-align: left;">一致</th>
+</tr>
+<tr>
+<th style="text-align: left;">清零条件</th>
+<th style="text-align: left;">b31=31 且 b0=0</th>
+<th style="text-align: left;">越块 &amp; last_phase[34:30]=31 &amp;
+first_phase&lt;上阈值</th>
+<th style="text-align: left;">等价</th>
+</tr>
+<tr>
+<th style="text-align: left;">初始相位</th>
+<th style="text-align: left;">0, R, 2R, …, 31R</th>
+<th style="text-align: left;">offset = i×R（(i/4)×4R+(i%4)×R）</th>
+<th style="text-align: left;">一致</th>
+</tr>
+<tr>
+<th style="text-align: left;">并行路数</th>
+<th style="text-align: left;">32 路</th>
+<th style="text-align: left;">32 路</th>
+<th style="text-align: left;">一致</th>
+</tr>
+<tr>
+<th style="text-align: left;">模块划分</th>
+<th style="text-align: left;">6 个模块</th>
+<th style="text-align: left;">6 个模块（读使能并入选数流水）</th>
+<th style="text-align: left;">等价</th>
+</tr>
+<tr>
+<th style="text-align: left;">移位寄存</th>
+<th style="text-align: left;">≥35 个数据点</th>
+<th style="text-align: left;">32 新 + 3 历史 = 35 点</th>
+<th style="text-align: left;">一致</th>
+</tr>
+<tr>
+<th style="text-align: left;">器件</th>
+<th style="text-align: left;">xcku060-ffva1156-2-i</th>
+<th style="text-align: left;">xc7a200t-fbg484-3</th>
+<th style="text-align: left;">平台移植</th>
+</tr>
+<tr>
+<th style="text-align: left;">时钟</th>
+<th style="text-align: left;">187.5 MHz</th>
+<th style="text-align: left;">250 MHz（定版）/ 200 MHz（备选）</th>
+<th style="text-align: left;">超指标</th>
+</tr>
+<tr>
+<th style="text-align: left;">吞吐</th>
+<th style="text-align: left;">6 GS/s（187.5M×32）</th>
+<th style="text-align: left;">8 GS/s（250M×32）</th>
+<th style="text-align: left;">超指标</th>
+</tr>
+<tr>
+<th style="text-align: left;">小数精度</th>
+<th style="text-align: left;">30 位相位小数全精度</th>
+<th style="text-align: left;">送 MAC 取 16 位（bit29:14）</th>
+<th style="text-align: left;">精度取舍</th>
+</tr>
+<tr>
+<th style="text-align: left;">缓存深度</th>
+<th style="text-align: left;">未给出（仅给阈值思路）</th>
+<th style="text-align: left;">每路 8 组</th>
+<th style="text-align: left;">工程取值</th>
+</tr>
+<tr>
+<th style="text-align: left;">资源</th>
+<th style="text-align: left;">未报告</th>
+<th style="text-align: left;">LUT 19267 / FF 58841 / BRAM 0 / DSP
+96</th>
+<th style="text-align: left;">无法对比</th>
+</tr>
+</thead>
+<tbody>
+</tbody>
+</table>
+<p><strong>13.2 五个关键设计决策</strong></p>
+<p><strong>（1）差分系数 + 乘 6 + 精确除 6</strong></p>
+<blockquote>
+<p>把论文 B 矩阵的分数系数全部化成整数运算；乘 6 让 1/6、1/3、1/2
+变成整数，末端再用三段基 64
+长除法精确还原。好处是全整数、无小数误差、DSP
+用量低；代价是多一条除法流水。</p>
+</blockquote>
+<p><strong>（2）寄存器堆替代 RAM32M</strong></p>
+<blockquote>
+<p>RAM32M 硬件是“写优先”，与 RTL
+非阻塞赋值的“读旧值”语义不等价。断流恢复时写指针追上读地址，就会出现同址同沿读写，门级
+SDF 仿真实测造成 120 多处错误（v8 修复）。改 ram_style=registers
+后语义与 RTL 严格一致。</p>
+</blockquote>
+<p><strong>（3）全面禁用 SRL 提取</strong></p>
+<blockquote>
+<p>相位延迟链、有效链、除 6 的余数链全部标 shreg_extract=no。SRL
+会让综合把多级寄存器压成一条可配置延迟线，门级仿真的实际级数可能被重时序优化改变，导致数据与有效标志错位（v6
+根治的撕裂 bug）。</p>
+</blockquote>
+<p><strong>（4）阈值比较替代加法后判断</strong></p>
+<blockquote>
+<p>相位模块把“先加再看是否越界”改成“加之前与预计算阈值比较”（2^35−32R、33×2^30−32R），把比较器从关键路径上挪走，是
+250 MHz 收敛的关键之一。</p>
+</blockquote>
+<p><strong>（5）FIXED16 常量相位模式</strong></p>
+<blockquote>
+<p>固定 16 倍时相位由 lane
+常量直接拼出（pair_index、lane/16、lane%16），本质是精确的 16
+档相位，不存在量化误差累积，因此该模式下清零只是形式动作。这一模式用于本次门级验证；论文的任意倍能力对应可变模式（FIXED16=0）。</p>
+</blockquote>
+<p><strong>13.3 复现程度结论</strong></p>
+<table>
+<colgroup>
+<col style="width: 13%" />
+<col style="width: 39%" />
+<col style="width: 46%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: left;"><strong>层次</strong></th>
+<th style="text-align: left;"><strong>判据</strong></th>
+<th style="text-align: left;"><strong>现状</strong></th>
+</tr>
+<tr>
+<th style="text-align: left;">算法层</th>
+<th style="text-align: left;">系数矩阵代数等价、相位量化公式一致</th>
+<th style="text-align: left;">已达成（逐列验证与论文式(8)×6
+完全一致）</th>
+</tr>
+<tr>
+<th style="text-align: left;">架构层</th>
+<th style="text-align: left;">6 模块、32 路、36
+位位域、清零条件一致</th>
+<th style="text-align: left;">已达成（静态对照全部通过）</th>
+</tr>
+<tr>
+<th style="text-align: left;">实现层</th>
+<th style="text-align: left;">时序收敛 + 门级 SDF 仿真 0 错</th>
+<th style="text-align: left;">已达成（250 MHz：WNS +0.142 / WHS
++0.007；门级 inertial 语义 0 错）</th>
+</tr>
+<tr>
+<th style="text-align: left;">行为层</th>
+<th style="text-align: left;">论文三个实测用例（R=0xB3 / 0x40000000 /
+0x678C0）</th>
+<th style="text-align: left;">未验证（当前 TB 的 8 个 case 全部为固定 16
+倍步长）</th>
+</tr>
+</thead>
+<tbody>
+</tbody>
+</table>
+<p>结论：本工程在算法与架构两层属于高保真复现；实现层的时序与门级正确性已在固定
+16
+倍配置下闭环。剩余缺口是“可变任意倍模式的行为验证与门级复验”，以及论文三个实测采样率用例的复现。补齐这三项后，即可形成完整的论文复现证据链。</p>
+<p>AIGC标识: 9765cd37-1e05-4a62-98fa-14f6ddeb0034</p>
+
+</article>
+</body>
+</html>

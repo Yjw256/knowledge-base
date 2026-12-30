@@ -94,7 +94,7 @@ foreach ($rel in $tracked) {
 $giLines = @()
 $giFile = Join-Path $Root '.gitignore'
 if (Test-Path -LiteralPath $giFile) { $giLines = @(Get-Content -LiteralPath $giFile -Encoding UTF8) }
-foreach ($reqRule in 'tools/local-personal.json', 'docs/data/local-personal.js', 'tools/local-files.json') {
+foreach ($reqRule in 'tools/local-personal.json', 'docs/data/local-personal.js', 'tools/local-files.json', 'tools/local-books-extra.json', 'tools/local-resources-extra.json') {
     $checkCount++
     $foundRule = $false
     foreach ($ln in $giLines) {

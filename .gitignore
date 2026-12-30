@@ -20,3 +20,5 @@ Thumbs.db
 *.tmp
 tools/local-personal.json
 docs/data/local-personal.js
+tools/local-books-extra.json
+tools/local-resources-extra.json

@@ -166,7 +166,7 @@ if (Test-Path -LiteralPath $prevScript) {
     if ($LASTEXITCODE -ne 0) { $Warnings.Add('Word 网页预览生成脚本返回非零退出码，已继续构建') }
 }
 $FilesDir = Join-Path $SiteDir 'files'
-$FileGroupOrder = @('高频电子线路', '自动控制原理', '模拟电子技术', '数字电子技术', '微机原理与接口技术', '信号与系统', '考研英语', '考研数学', '考研政治')
+$FileGroupOrder = @('高频电子线路', '自动控制原理', '模拟电子技术', '数字电子技术', '微机原理与接口技术', 'FPGA与数字逻辑', '信号与系统', '数字信号处理', '计算机网络', '考研英语', '考研数学', '考研政治', '通用笔记')
 
 function Get-FileGroup([string]$relToFiles) {
     $parts = $relToFiles -split '/'
@@ -211,8 +211,8 @@ function Get-NextLocalKey([string]$AbsPath) {
 
 # ---------------------------------------------------------------- 电子书库
 Write-Host '[3/5] 扫描本机 PDF 与各科电子书 ...'
-$SubjectOrder = @('高等数学', '高频电子线路', '自动控制原理', '模拟电子技术', '数字电子技术', '微机原理与接口技术')
-$GroupOrder = @('教材讲义', '期末复习', '习题册', '习题与答案', '公式手册', '实验与上机', '课件·笔记小结', '课件·讲义', '课件·基础习题册详解', '课件·课后作业', '课件·周测与答案', '课件·测试卷', '课件·其他')
+$SubjectOrder = @('高等数学', '概率论与数理统计', '高频电子线路', '自动控制原理', '模拟电子技术', '数字电子技术', '微机原理与接口技术', '信号与系统', '数字信号处理', '单片机与嵌入式', 'FPGA与数字逻辑', 'MATLAB与工程计算', '电子测量实验', '大学物理实验', '计算机网络', '英语六级', '电子信息就业与笔试', '政治（马原）')
+$GroupOrder = @('教材讲义', '期末复习', '习题册', '习题与答案', '公式手册', '实验与上机', '课件·笔记小结', '课件·讲义', '课件·基础习题册详解', '课件·课后作业', '课件·周测与答案', '课件·测试卷', '课件·其他', '补充课件与习题', '讲义资料', '实验讲义', '课堂 PPT', '课堂练习', '习题与复习', '分章测试题', '分章知识清单', '复习笔记', '课外专题教程', '基础课件', '分章课件', '系统讲义', '习题与解析', 'PCB设计教程', '课设资料', '开发板教程', '上机题库', '章节课件', '期末试题', '真题补充', '企业笔试题', '马原复习', '实验报告（本机原件）')
 
 function Get-BookGroup([string]$rel) {
     if ($rel -like '../课件/*') {
@@ -249,11 +249,13 @@ foreach ($pdf in $pdfs) {
     })
 }
 
+$script:BookAbsSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 function Add-ExternalBook([string]$Subject, [string]$Group, [string]$Title, [string]$AbsPath) {
     if (-not (Test-Path -LiteralPath $AbsPath)) {
         $Warnings.Add("外部电子书不存在，已跳过：$AbsPath")
         return
     }
+    if (-not $script:BookAbsSet.Add($AbsPath)) { return }
     $fi = Get-Item -LiteralPath $AbsPath
     $books.Add([ordered]@{
         title   = $Title
@@ -301,6 +303,21 @@ Add-ExternalBook '模拟电子技术' '习题册' '全国模电考研真题' (Jo
 $sz = Join-Path $D '04_竞赛与比赛\电赛\电赛资料\441全国大学生电子设计大赛项目合集毕业设计单片机PCB电赛作品STM32-先转存在提取以免丢失\（先转存-避免失效）\01 新增竞赛空间电子设计大赛资料\独家电赛资料——竞赛空间\1-c语言电路学习资料\2-电路原理资料\数字电子技术基础+阎石+第五版.pdf'
 Add-ExternalBook '数字电子技术' '教材讲义' '数字电子技术基础（阎石 第五版）' $sz
 Add-ExternalBook '数字电子技术' '习题册' '全国数电考研真题' (Join-Path $tm '全国数电考研真题.pdf')
+
+# 本机扩充书架（课件 PPT / 实验报告 PDF / Word 讲义等，local-books-extra.json 已 gitignore 不进仓库）
+$ExtraBooksJson = Join-Path $PSScriptRoot 'local-books-extra.json'
+if (Test-Path -LiteralPath $ExtraBooksJson) {
+    try {
+        $extraBooksList = Read-Utf8 $ExtraBooksJson | ConvertFrom-Json
+        foreach ($eb in @($extraBooksList)) {
+            if ($null -eq $eb -or -not $eb.absPath) { continue }
+            Add-ExternalBook ([string]$eb.subject) ([string]$eb.group) ([string]$eb.title) ([string]$eb.absPath)
+        }
+        Write-Host ("      已合并本机扩充书架记录 " + @($extraBooksList).Count + " 条（按路径自动去重）")
+    } catch {
+        $Warnings.Add("local-books-extra.json 读取失败，已跳过：$($_.Exception.Message)")
+    }
+}
 
 $booksArr = @($books | Sort-Object `
     @{ Expression = { $i = [array]::IndexOf($SubjectOrder, $_.subject); if ($i -lt 0) { 999 } else { $i } } },
@@ -382,6 +399,60 @@ if (Test-Path -LiteralPath $MathSrc) {
     }
 }
 
+function Get-ObjVal($obj, [string]$key) {
+    if ($null -eq $obj) { return $null }
+    if ($obj -is [System.Collections.IDictionary]) {
+        if ($obj.Contains($key)) { return $obj[$key] }
+        return $null
+    }
+    $p = $obj.PSObject.Properties[$key]
+    if ($null -ne $p) { return $p.Value }
+    return $null
+}
+
+function Sanitize-ResourceItem($obj) {
+    $h = [ordered]@{}
+    foreach ($k in @('id','title','kind','sizeKB','note','content','key','studentKey','teacherKey','previewUrl','entryId','images','pages')) {
+        $v = Get-ObjVal $obj $k
+        if ($k -eq 'images') {
+            if ($null -ne $v) { $arr = @($v); if ($arr.Count -gt 0) { $h[$k] = $arr } }
+            continue
+        }
+        if ($null -ne $v -and ([string]$v) -ne '') { $h[$k] = $v }
+    }
+    return ,$h
+}
+
+function Convert-ExtraResItem($obj) {
+    $h = Sanitize-ResourceItem $obj
+    $pAbs = Get-ObjVal $obj 'absPath'
+    if ($null -ne $pAbs -and ([string]$pAbs) -ne '') { $h['key'] = (Get-NextLocalKey ([string]$pAbs)) }
+    $pStu = Get-ObjVal $obj 'studentPath'
+    if ($null -ne $pStu -and ([string]$pStu) -ne '') { $h['studentKey'] = (Get-NextLocalKey ([string]$pStu)) }
+    $pTea = Get-ObjVal $obj 'teacherPath'
+    if ($null -ne $pTea -and ([string]$pTea) -ne '') { $h['teacherKey'] = (Get-NextLocalKey ([string]$pTea)) }
+    return ,$h
+}
+
+function Convert-ExtraResBranch($br) {
+    $items = [System.Collections.Generic.List[object]]::new()
+    foreach ($it in @($br.items)) { $null = $items.Add((Convert-ExtraResItem $it)) }
+    $h = [ordered]@{
+        id    = [string](Get-ObjVal $br 'id')
+        name  = [string](Get-ObjVal $br 'name')
+        desc  = [string](Get-ObjVal $br 'desc')
+        items = @($items)
+    }
+    return ,$h
+}
+
+$ExtraResPath = Join-Path $PSScriptRoot 'local-resources-extra.json'
+$extraRes = $null
+if (Test-Path -LiteralPath $ExtraResPath) {
+    try { $extraRes = Read-Utf8 $ExtraResPath | ConvertFrom-Json }
+    catch { $Warnings.Add("local-resources-extra.json 读取失败，已跳过：$($_.Exception.Message)"); $extraRes = $null }
+}
+
 $mathBranches = @()
 if ($galleryBranchItems.Count -gt 0) {
     $mathBranches += [ordered]@{
@@ -399,6 +470,20 @@ if ($textBranchItems.Count -gt 0) {
         items = @($textBranchItems)
     }
 }
+if ($null -ne $extraRes -and $null -ne $extraRes.math) {
+    $mergedMath = [System.Collections.Generic.List[object]]::new()
+    foreach ($b in @($extraRes.math.prependBranches)) { if ($null -ne $b) { $null = $mergedMath.Add((Convert-ExtraResBranch $b)) } }
+    foreach ($b in $mathBranches) {
+        $newBr = [ordered]@{ id = $b.id; name = $b.name; desc = $b.desc; items = @() }
+        $lst = [System.Collections.Generic.List[object]]::new()
+        foreach ($it in @($b.items)) { $null = $lst.Add((Sanitize-ResourceItem $it)) }
+        $newBr['items'] = @($lst)
+        $null = $mergedMath.Add($newBr)
+    }
+    foreach ($b in @($extraRes.math.appendBranches)) { if ($null -ne $b) { $null = $mergedMath.Add((Convert-ExtraResBranch $b)) } }
+    $mathBranches = @($mergedMath)
+}
+
 $mathTopics.Add([ordered]@{
     id       = 'chusan-math'
     name     = '初三数学'
@@ -580,6 +665,50 @@ if ($noteItems.Count -gt 0) {
         desc  = 'Obsidian 笔记整理成站内可直接阅读的页面'
         items = @($noteItems)
     })
+}
+
+# 应用本机扩充的物理分支（branchExtras 追加到既有分支、prependBranches 放最前、afterBranches 插到指定分支之后）
+$curPhys = [System.Collections.Generic.List[object]]::new()
+foreach ($b in $physBranches) {
+    $lst = [System.Collections.Generic.List[object]]::new()
+    foreach ($it in @($b.items)) { $null = $lst.Add((Sanitize-ResourceItem $it)) }
+    $nb = [ordered]@{ id = $b.id; name = $b.name; desc = $b.desc; items = $lst }
+    $null = $curPhys.Add($nb)
+}
+if ($null -ne $extraRes -and $null -ne $extraRes.physics) {
+    $pex = $extraRes.physics
+    if ($null -ne $pex.branchExtras) {
+        foreach ($prop in $pex.branchExtras.PSObject.Properties) {
+            $targetId = [string]$prop.Name
+            foreach ($br in $curPhys) {
+                if ($br.id -eq $targetId) {
+                    foreach ($it in @($prop.Value)) { $null = $br.items.Add((Convert-ExtraResItem $it)) }
+                }
+            }
+        }
+    }
+    foreach ($br in $curPhys) {
+        $br.items = @($br.items)
+    }
+    if ($pex.afterBranches) {
+        foreach ($ab in @($pex.afterBranches)) {
+            $conv = Convert-ExtraResBranch $ab
+            $anchor = [string](Get-ObjVal $ab 'insertAfter')
+            $pos = -1
+            for ($i = 0; $i -lt $curPhys.Count; $i++) { if ($curPhys[$i].id -eq $anchor) { $pos = $i; break } }
+            if ($pos -ge 0) { $curPhys.Insert($pos + 1, $conv) } else { $curPhys.Add($conv) }
+        }
+    }
+    if ($pex.prependBranches) {
+        $preList = [System.Collections.Generic.List[object]]::new()
+        foreach ($pb in @($pex.prependBranches)) { if ($null -ne $pb) { $null = $preList.Add((Convert-ExtraResBranch $pb)) } }
+        for ($i = $preList.Count - 1; $i -ge 0; $i--) { $curPhys.Insert(0, $preList[$i]) }
+    }
+}
+$physBranches = @()
+foreach ($b in $curPhys) {
+    $finalB = [ordered]@{ id = $b.id; name = $b.name; desc = $b.desc; items = @($b.items) }
+    $physBranches += $finalB
 }
 
 $physicsTopic = [ordered]@{

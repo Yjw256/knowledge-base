@@ -211,6 +211,57 @@
       ['第11章', '模拟量输入/输出通道接口'],
       ['第12章', '人机交互设备及其接口'],
       ['第13章', '典型微型计算机主板及芯片']
+    ],
+    '概率论与数理统计': [
+      ['第1章', '随机事件与概率公式'],
+      ['第2章', '一维常见分布与数字特征速查'],
+      ['第3章', '二维随机变量边缘条件与独立'],
+      ['第4章', '协方差与方差运算']
+    ],
+    '数字信号处理': [
+      ['第1章', '离散时间信号与系统卷积基础'],
+      ['第2章', '傅里叶变换家族对照'],
+      ['第3章', 'DFT 定义性质与循环卷积'],
+      ['第4章', 'DFT 频谱分析与 FFT 应用'],
+      ['第5章', 'IIR 数字滤波器设计']
+    ],
+    '信号与系统': [
+      ['第2章', '连续时间系统时域分析'],
+      ['第3章', '傅里叶变换与频谱分析']
+    ],
+    '英语六级': [
+      ['第1章', '核心词汇与滚动生词积累'],
+      ['第2章', '阅读同义替换与做题总纲'],
+      ['第3章', '真题精读与长难句翻译']
+    ],
+    '单片机与嵌入式': [
+      ['第1章', 'GPIO 模式与外部中断消抖'],
+      ['第2章', '外设框架 定时器 PWM 与灯带驱动'],
+      ['第3章', '通信总线 UART I2C SPI'],
+      ['第4章', '模数转换与传感器原理'],
+      ['第5章', '无线通信 WiFi 与 BLE 选型'],
+      ['第6章', '画板流程 报错排查与课设复盘']
+    ],
+    'FPGA与数字逻辑': [
+      ['第1章', 'Verilog 逻辑积木与参数化模块'],
+      ['第2章', '阻塞与非阻塞赋值语义'],
+      ['第3章', 'Vivado 仿真调试与工程约束'],
+      ['第4章', '数字信号处理硬件实现'],
+      ['第5章', '竞赛与综合实验复盘']
+    ],
+    '初三数学': [
+      ['第1章', '三角形重心与中线模型'],
+      ['第2章', '角平分线与面积比模型'],
+      ['第3章', '圆锥侧面展开模型'],
+      ['第4章', '圆内相交弦与相似模型'],
+      ['第5章', '特殊四边形与圆综合模型']
+    ],
+    '高中物理必修三': [
+      ['第9章', '静电场及其应用'],
+      ['第11章', '电路及其应用'],
+      ['第12章', '电能 能量守恒定律'],
+      ['第13章', '电磁感应与电磁波初步'],
+      ['衔接拓展', '选必二预告：磁场对运动电荷的作用']
     ]
   };
 
@@ -264,7 +315,15 @@
     '自动控制原理': { title: '自动控制原理', subtitle: '自控', category: '专业课', stamp: '控', desc: '时域 · 根轨迹 · 频域 · 校正' },
     '模拟电子技术': { title: '模拟电子技术', subtitle: '模电', category: '专业课', stamp: '模', desc: '二极管 · 三极管 · 放大电路' },
     '数字电子技术': { title: '数字电子技术', subtitle: '数电', category: '专业课', stamp: '数', desc: '逻辑门 · 组合逻辑 · 时序逻辑' },
-    '微机原理与接口技术': { title: '微机原理与接口技术', subtitle: '微机原理', category: '专业课', stamp: '微', desc: '8086 · 汇编 · 存储器 · 接口' }
+    '微机原理与接口技术': { title: '微机原理与接口技术', subtitle: '微机原理', category: '专业课', stamp: '微', desc: '8086 · 汇编 · 存储器 · 接口' },
+    '概率论与数理统计': { title: '概率论与数理统计', subtitle: '概率论', category: '考研数学', stamp: '率', desc: '随机事件 · 分布 · 数字特征' },
+    '数字信号处理': { title: '数字信号处理', subtitle: '数信', category: '专业课', stamp: '信', desc: 'DFT · FFT · IIR 滤波器' },
+    '信号与系统': { title: '信号与系统', subtitle: '信号', category: '专业课', stamp: '号', desc: '冲激响应 · 傅里叶变换' },
+    '英语六级': { title: '英语六级', subtitle: '六级', category: '考研英语', stamp: '英', desc: '滚动生词 · 同义替换 · 长难句' },
+    '单片机与嵌入式': { title: '单片机与嵌入式', subtitle: '嵌入式', category: '专业课', stamp: '嵌', desc: 'GPIO · 定时器 · 总线通信' },
+    'FPGA与数字逻辑': { title: 'FPGA与数字逻辑', subtitle: 'FPGA', category: '专业课', stamp: 'F', desc: 'Verilog · Vivado · 数字逻辑' },
+    '初三数学': { title: '初三数学', subtitle: '几何模型', category: '初中数学', stamp: '初', desc: '重心 · 面积比 · 四点共圆' },
+    '高中物理必修三': { title: '高中物理必修三', subtitle: '电学', category: '高中物理', stamp: '物', desc: '静电场 · 恒定电流 · 电学实验' }
   };
 
   function subjectOf(e) { return String((e && (e.subject || e.domain)) || '未分类'); }
@@ -696,7 +755,7 @@
     const revText = rev
       ? (doneToday ? '今天已复习 · 下次回看 ' + rev.next + '（再点「撤销」可恢复）' : '上次复习 ' + rev.last + ' · 下次回看 ' + rev.next)
       : ('录入于 ' + (e.date || '') + ' · 尚未复习');
-    const imgs = (e.images || []).map((img) =>
+    const imgs = (e.images || []).filter((img) => !String(e.body || '').includes(img)).map((img) =>
       '<figure class="entry-figure"><img class="entry-img" src="' + esc(img) + '" alt="' + esc(e.title) + ' 配图" data-zoom loading="lazy" /></figure>').join('');
 
     const backTarget = ui.lastListHash || '#/entries';
@@ -1941,7 +2000,7 @@
     const filtered = BOOKS.filter((b) => (!subjectParam || b.subject === subjectParam) && matches(b));
     const shownSubjects = subjects.filter((s) => filtered.some((b) => b.subject === s));
 
-    let html = '<div class="page-head"><h1>电子书库</h1><p class="page-sub">共 ' + BOOKS.length + ' 本 PDF · 按 ' + subjects.length + ' 个科目分书架收纳 · 本地默认用 WPS 打开</p></div>';
+    let html = '<div class="page-head"><h1>电子书库</h1><p class="page-sub">共 ' + BOOKS.length + ' 份资料（PDF / PPT / Word）· 按 ' + subjects.length + ' 个科目分书架收纳 · 本地默认用 WPS 打开</p></div>';
     if (isLocal) {
       html += '<div class="book-tip">📂 当前是<b>本地打开</b>：点「WPS 打开」会直接调用本机 WPS（第一次浏览器会问「是否打开 WPS Office」，点允许即可）；旁边小按钮可临时用浏览器打开。若没反应，先双击一次 <code>打开本地版知识库.bat</code> 注册协议。</div>';
     } else {
@@ -1982,7 +2041,7 @@
       html += '<section class="book-shelf card pal-' + pal + (open ? ' is-open' : '') + '">' +
         '<button type="button" class="book-shelf-head" data-toggle-books="' + esc(s) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
           '<span class="subject-stamp small">' + esc(meta.stamp) + '</span>' +
-          '<span class="book-shelf-title"><b>' + esc(meta.title) + '</b><small>' + esc(meta.subtitle || s) + ' · ' + list.length + ' 本 · ' + fmtSize(sizeKB) + '</small></span>' +
+          '<span class="book-shelf-title"><b>' + esc(meta.title) + '</b><small>' + esc(meta.subtitle || s) + ' · ' + list.length + ' 份 · ' + fmtSize(sizeKB) + '</small></span>' +
           '<span class="collapse-pill' + (open ? ' is-open' : '') + '">' + (open ? '收起 −' : '展开 +') + '</span>' +
         '</button>';
       {
@@ -2023,7 +2082,7 @@
     return null;
   }
 
-  const KIND_LABEL = { pdf: 'PDF', word: 'Word', gallery: '图片卷', text: '文本', note: '站内笔记', wordpair: '举一反三' };
+  const KIND_LABEL = { pdf: 'PDF', word: 'Word', gallery: '图片卷', text: '文本', note: '站内笔记', wordpair: '举一反三', entry: '学习卡片' };
 
   function localWpsAction(key, label, small) {
     if (!key) return '';
@@ -2040,7 +2099,7 @@
       (item.sizeKB ? '<span class="res-size">' + fmtSize(item.sizeKB) + '</span>' : '') + '</div>' +
       '<h3 class="res-title">' + esc(item.title) + '</h3>' +
       (item.note ? '<p class="res-note">' + esc(item.note) + '</p>' : '') +
-      '<div class="res-actions">' + localWpsAction(item.key, 'WPS 打开 ↗') + '</div>' +
+      '<div class="res-actions">' + localWpsAction(item.key, 'WPS 打开 ↗') + (item.previewUrl ? '<a class="btn btn-sm" href="' + esc(encodeBookPath(item.previewUrl)) + '" target="_blank" rel="noopener">网页预览 ↗</a>' : '') + '</div>' +
       '</article>';
   }
 
@@ -2074,6 +2133,13 @@
         '<h3 class="res-title">' + esc(item.title) + '</h3>' +
         '<p class="res-note">' + (item.kind === 'note' ? 'Obsidian 笔记已整理成站内页面，点开直接读' : '文字版试卷，点开即可在线读题') + '</p>' +
         '<div class="res-actions"><span class="res-go">在线阅读 →</span></div></a>';
+    }
+    if (item.kind === 'entry') {
+      return '<a class="res-card res-read" href="#/entry/' + encodeURIComponent(item.entryId || '') + '">' +
+        '<div class="res-card-top"><span class="res-kind res-kind-entry">学习卡片</span></div>' +
+        '<h3 class="res-title">' + esc(item.title) + '</h3>' +
+        (item.note ? '<p class="res-note">' + esc(item.note) + '</p>' : '') +
+        '<div class="res-actions"><span class="res-go">打开学习卡片 →</span></div></a>';
     }
     if (item.kind === 'wordpair') return resourceWordPairCard(item);
     return resourceFileCard(item);
@@ -3449,7 +3515,7 @@
     } else {
       promptHtml = '<div class="prose quest-full-body">' + renderMarkdown(bodyHtml) + '</div>';
     }
-    const imgs = (e.images || []).map((img) => '<figure class="entry-figure"><img class="entry-img" src="' + esc(img) + '" alt="' + esc(e.title) + ' 配图" data-zoom loading="lazy" /></figure>').join('');
+    const imgs = (e.images || []).filter((img) => !String(e.body || '').includes(img)).map((img) => '<figure class="entry-figure"><img class="entry-img" src="' + esc(img) + '" alt="' + esc(e.title) + ' 配图" data-zoom loading="lazy" /></figure>').join('');
 
     return questProgressBar(q, label) +
       (q.notice ? '<div class="quest-inline-notice">' + esc(q.notice) + '</div>' : '') +
@@ -4141,18 +4207,31 @@
     el.textContent = listPageLabelForHash(target);
   }
 
-  function applyScrollRestore(savedY, shouldRestore, afterTypesetP, focusSel, softFilter) {
-    const doScroll = () => {
+  let scrollRestoreToken = 0;
+  let lastAppliedScrollY = null;
+  function applyScrollRestore(savedY, shouldRestore, afterTypesetP, focusSel, softFilter, deferredPass) {
+    const isDeferred = !!deferredPass;
+    // 转场动画结束后的补调：跳新页面时不再重复滚回顶部；仅返回恢复场景在位置未被用户改动时补一次
+    if (isDeferred && !shouldRestore && !softFilter) return;
+    const token = isDeferred ? scrollRestoreToken : ++scrollRestoreToken;
+    const doScroll = (isInitial) => {
+      if (token !== scrollRestoreToken) return;
+      if (!isInitial && lastAppliedScrollY !== null && Math.abs(window.scrollY - lastAppliedScrollY) > 4) return;
       const targetY = shouldRestore ? Math.max(0, Number(savedY) || 0) : 0;
       try { window.scrollTo({ top: targetY, left: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, targetY); }
+      lastAppliedScrollY = window.scrollY;
     };
-    doScroll();
-    if (afterTypesetP && typeof afterTypesetP.then === 'function') {
-      afterTypesetP.then(() => { doScroll(); }).catch(() => {});
-    }
-    requestAnimationFrame(() => requestAnimationFrame(doScroll));
-    if (softFilter) {
-      setTimeout(doScroll, 260);
+    if (!isDeferred) {
+      doScroll(true);
+      if (afterTypesetP && typeof afterTypesetP.then === 'function') {
+        afterTypesetP.then(() => { doScroll(false); }).catch(() => {});
+      }
+      requestAnimationFrame(() => requestAnimationFrame(() => doScroll(false)));
+      if (softFilter) {
+        setTimeout(() => doScroll(false), 260);
+      }
+    } else {
+      doScroll(false);
     }
   }
 
@@ -4220,7 +4299,7 @@
         if (newSharedEl) newSharedEl.style.viewTransitionName = 'active-entry-title';
       }
       if (o.softFilter) animateListCardsIn($('#view'));
-      applyScrollRestore(savedY, shouldRestore, info && info.typesetPromise, '', o.softFilter);
+      applyScrollRestore(savedY, shouldRestore, info && info.typesetPromise, '', o.softFilter, false);
       if (softFocusFilter) {
         const nfs = $('select[data-filter="' + softFocusFilter + '"]');
         if (nfs && document.activeElement !== nfs) { try { nfs.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
@@ -4228,7 +4307,7 @@
     };
 
     const restoreAfter = () => {
-      applyScrollRestore(savedY, shouldRestore, info && info.typesetPromise, '', o.softFilter);
+      applyScrollRestore(savedY, shouldRestore, info && info.typesetPromise, '', o.softFilter, true);
       if (softFocusFilter) {
         const nfs2 = $('select[data-filter="' + softFocusFilter + '"]');
         if (nfs2 && document.activeElement !== nfs2) { try { nfs2.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
@@ -4348,9 +4427,10 @@
     }
     $$(toggleSel, container).forEach((btn) => {
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      if (btn.classList.contains('collapse-pill')) {
-        btn.classList.toggle('is-open', open);
-        btn.textContent = open ? (btn.getAttribute('data-open-text') || '收起 −') : (btn.getAttribute('data-close-text') || '展开 +');
+      const pill = btn.classList.contains('collapse-pill') ? btn : (btn.classList.contains('collapse-btn') ? null : $('.collapse-pill', btn));
+      if (pill) {
+        pill.classList.toggle('is-open', open);
+        pill.textContent = open ? (pill.getAttribute('data-open-text') || '收起 −') : (pill.getAttribute('data-close-text') || '展开 +');
       } else if (btn.classList.contains('collapse-btn')) {
         btn.classList.toggle('is-open', open);
         const span = $('span', btn) || btn;

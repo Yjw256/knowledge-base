@@ -79,6 +79,38 @@ foreach ($docx in $docxFiles) {
         $body = [IO.File]::ReadAllText($bodyFile, [System.Text.Encoding]::UTF8) -replace "`r`n", "`n"
         Remove-Item -LiteralPath $bodyFile -Force -ErrorAction SilentlyContinue
 
+        # 将浏览器无法直接显示的 .emf / .wmf 矢量图转为高清 PNG，避免网页预览出现裂图
+        $mediaDir = Join-Path $outDir 'media'
+        if (Test-Path -LiteralPath $mediaDir) {
+            try {
+                Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+                $vecFiles = @(Get-ChildItem -LiteralPath $mediaDir -File | Where-Object { $_.Extension -in @('.emf', '.wmf') })
+                foreach ($vf in $vecFiles) {
+                    $pngPath = Join-Path $mediaDir ($vf.BaseName + '.png')
+                    $img = [System.Drawing.Image]::FromFile($vf.FullName)
+                    try {
+                        $w = [Math]::Max(1200, [int]($img.Width * 2))
+                        $h = [Math]::Max(200, [int]($img.Height * 2))
+                        $bmp = New-Object System.Drawing.Bitmap($w, $h)
+                        try {
+                            $g = [System.Drawing.Graphics]::FromImage($bmp)
+                            try {
+                                $g.Clear([System.Drawing.Color]::White)
+                                $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+                                $g.DrawImage($img, 0, 0, $w, $h)
+                            } finally { $g.Dispose() }
+                            $bmp.Save($pngPath, [System.Drawing.Imaging.ImageFormat]::Png)
+                        } finally { $bmp.Dispose() }
+                    } finally { $img.Dispose() }
+                    $body = $body.Replace('./media/' + $vf.Name, './media/' + $vf.BaseName + '.png')
+                    $body = $body.Replace('media/' + $vf.Name, 'media/' + $vf.BaseName + '.png')
+                    Remove-Item -LiteralPath $vf.FullName -Force -ErrorAction SilentlyContinue
+                }
+            } catch {
+                Write-Host ("      ! 矢量图转 PNG 跳过：" + $_.Exception.Message) -ForegroundColor DarkYellow
+            }
+        }
+
         # 相对路径：当前在 docs/preview/<slug>/index.html
         $segCount = ($relNoExt -split '/').Count
         $prefix = ('../' * ($segCount + 1))          # 回到 docs/

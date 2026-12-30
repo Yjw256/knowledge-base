@@ -62,6 +62,6 @@ function Find-AbsolutePathLeaksInText {
 function Test-IsForbiddenTrackedPath {
     param([string]$RelativePath)
     $norm = ([string]$RelativePath).Replace('\', '/').TrimStart('./')
-    $forbidden = @('tools/local-personal.json', 'docs/data/local-personal.js', 'tools/local-files.json')
+    $forbidden = @('tools/local-personal.json', 'docs/data/local-personal.js', 'tools/local-files.json', 'tools/local-books-extra.json', 'tools/local-resources-extra.json')
     return ($forbidden -contains $norm)
 }

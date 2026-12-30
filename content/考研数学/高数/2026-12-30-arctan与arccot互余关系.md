@@ -92,3 +92,39 @@ $$(\arctan x)'=\frac1{1+x^2},\qquad (\operatorname{arccot}x)'=-\frac1{1+x^2}.$$
 答案：成立。
 
 </details>
+
+---
+
+<!-- merge-batch2-10 -->
+
+## 补充与易错再梳理（对话追问整理）
+
+### 补充：特殊角数值速查表与「互余」三步验算
+
+下表每一行都满足 $\arctan x+\operatorname{arccot}x=\frac{\pi}{2}$，建议先背 $\arctan$ 一列，再用 $\frac\pi2$ 减去它推出 $\operatorname{arccot}x$ 一列：
+
+| $x$ | $\arctan x$（弧度） | $\operatorname{arccot} x=\frac\pi2-\arctan x$（弧度） | 对应角度 |
+| --- | --- | --- | --- |
+| $0$ | $0$ | $\frac{\pi}{2}$ | $0^\circ$ 与 $90^\circ$ |
+| $\dfrac{\sqrt{3}}{3}$（即 $\frac1{\sqrt3}$） | $\dfrac{\pi}{6}$ | $\dfrac{\pi}{3}$ | $30^\circ$ 与 $60^\circ$ |
+| $1$ | $\dfrac{\pi}{4}$ | $\dfrac{\pi}{4}$ | $45^\circ$ 与 $45^\circ$（关于 $x=1$ 对称） |
+| $\sqrt{3}$ | $\dfrac{\pi}{3}$ | $\dfrac{\pi}{6}$ | $60^\circ$ 与 $30^\circ$ |
+| $-1$ | $-\dfrac{\pi}{4}$ | $\dfrac{3\pi}{4}$ | $-45^\circ$ 与 $135^\circ$ |
+| $-\sqrt{3}$ | $-\dfrac{\pi}{3}$ | $\dfrac{5\pi}{6}$ | $-60^\circ$ 与 $150^\circ$ |
+
+**注意负 $x$ 时 $\operatorname{arccot}x$ 的验算（最容易算错的地方）**：
+- 若课本采用 $\operatorname{arccot}x\in(0,\pi)$ 的主值定义（考研与绝大多数高数教材口径），$\operatorname{arccot}(-1)$ 应为钝角 $\frac{3\pi}{4}$，验算：$\arctan(-1)+\operatorname{arccot}(-1)=-\frac\pi4+\frac{3\pi}4=\frac\pi2$ 成立！
+- 若误把 $\operatorname{arccot}(-1)$ 写成 $-\frac\pi4$，两者相加变成 $-\frac\pi2$，立刻暴露 $\operatorname{arccot}$ 值域应取 $(0,\pi)$ 而不是 $\left(-\frac\pi2,\frac\pi2\right)$。
+
+<details><summary>变式自测 1：求 $\arctan\sqrt{3}+\arctan\frac{\sqrt{3}}{3}$ 并推广结论</summary>
+
+**解**：$\arctan\sqrt3=\frac\pi3$，$\arctan\frac{\sqrt3}{3}=\frac\pi6$，和为 $\frac\pi2$。
+一般地，当 $x>0$ 时，因为 $\tan\left(\frac\pi2-\arctan x\right)=\cot(\arctan x)=\frac1x>0$，而 $\frac\pi2-\arctan x\in\left(0,\frac\pi2\right)$，恰好是 $\arctan\frac1x$ 的主值，故 **$\arctan x+\arctan\frac1x=\frac\pi2\ (x>0)$**。
+
+</details>
+
+<details><summary>变式自测 2：$x<0$ 时 $\arctan x+\arctan\frac1x$ 等于多少？</summary>
+
+**解**：当 $x<0$ 时 $\arctan x\in\left(-\frac\pi2,0\right)$，而 $\frac\pi2-\arctan x\in\left(\frac\pi2,\pi\right)$ 超出 $\arctan$ 值域上界 $\frac\pi2$，此时 $\frac\pi2-\arctan x$ 等于 $\pi+\arctan\frac1x$（因为 $\tan(\pi+\theta)=\tan\theta$ 且 $\pi+\arctan\frac1x\in\left(\frac\pi2,\pi\right)$ 的另一半支）。所以 **$x<0$ 时 $\arctan x+\arctan\frac1x=-\frac\pi2$**。例如 $x=-1$ 时两数各为 $-\frac\pi4$，和为 $-\frac\pi2$。
+
+</details>
