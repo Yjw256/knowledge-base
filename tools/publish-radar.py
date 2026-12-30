@@ -154,6 +154,33 @@ def http_request(url, token=None, method="GET", payload=None, timeout=30):
         raise
 
 
+def gh_api_raw(token, endpoint):
+    """读取 API 原始响应（用于 Accept: application/vnd.github.raw）。"""
+    headers = {"User-Agent": "kb-radar-publisher", "Accept": "application/vnd.github.raw"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+
+    def _open(use_clash_proxy):
+        if use_clash_proxy:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({
+                "http": "http://127.0.0.1:7897", "https": "http://127.0.0.1:7897"
+            }))
+        else:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        req = urllib.request.Request(API_BASE + endpoint, headers=headers, method="GET")
+        with opener.open(req, timeout=30) as resp:
+            return resp.read().decode("utf-8")
+
+    try:
+        return _open(False)
+    except urllib.error.HTTPError:
+        raise
+    except Exception:
+        if os.name == "nt":
+            return _open(True)
+        raise
+
+
 def gh_api(token, method, endpoint, payload=None):
     status, raw = http_request(API_BASE + endpoint, token=token, method=method, payload=payload)
     return json.loads(raw) if raw else {}
@@ -267,7 +294,7 @@ def validate_briefing(b, repo_root=""):
 
     day_obj = {
         "date": date_str,
-        "issue": issue if issue else 1,
+        "issue": issue,
         "trendTitle": trend_title,
         "trendTip": trend_tip,
         "items": clean_items,
@@ -317,28 +344,60 @@ def merge_day(existing_radar, day_obj, now_dt):
     return {"updatedAt": now_dt.isoformat(timespec="seconds"), "days": days}, replaced
 
 
-def put_remote_file(token, path_in_repo, new_content_str, message, committer=None):
-    quoted = urllib.parse.quote(path_in_repo)
-    meta = gh_api(token, "GET", "/repos/%s/%s/contents/%s?ref=%s" % (REPO_OWNER, REPO_NAME, quoted, BRANCH))
-    sha = meta.get("sha")
-    body = {
-        "message": message,
-        "content": base64.b64encode(new_content_str.encode("utf-8")).decode("ascii"),
-        "branch": BRANCH,
-    }
-    if sha:
-        body["sha"] = sha
-    res = gh_api(token, "PUT", "/repos/%s/%s/contents/%s" % (REPO_OWNER, REPO_NAME, quoted), payload=body)
-    commit_sha = (res.get("commit") or {}).get("sha", "")
-    return commit_sha
+def put_remote_files(token, files_dict, message):
+    """用 Git Data API 把多个文件合成一个原子 commit 推上 main（force=False，绝不覆盖并发提交）。"""
+    repo_api = "/repos/%s/%s" % (REPO_OWNER, REPO_NAME)
+    ref = gh_api(token, "GET", repo_api + "/git/ref/heads/" + BRANCH)
+    head_sha = (ref.get("object") or {}).get("sha", "")
+    if not head_sha:
+        raise RuntimeError("无法获取远端 main 分支当前提交 sha")
+    head_commit = gh_api(token, "GET", "%s/git/commits/%s" % (repo_api, head_sha))
+    base_tree_sha = (head_commit.get("tree") or {}).get("sha", "")
+    tree_items = [
+        {"path": p, "mode": "100644", "type": "blob", "content": content}
+        for p, content in files_dict.items()
+    ]
+    tree_res = gh_api(token, "POST", repo_api + "/git/trees",
+                      payload={"base_tree": base_tree_sha, "tree": tree_items})
+    new_tree_sha = tree_res.get("sha", "")
+    commit_res = gh_api(token, "POST", repo_api + "/git/commits",
+                        payload={"message": message, "tree": new_tree_sha, "parents": [head_sha]})
+    new_commit_sha = commit_res.get("sha", "")
+    gh_api(token, "PATCH", repo_api + "/git/refs/heads/" + BRANCH,
+           payload={"sha": new_commit_sha, "force": False})
+    return new_commit_sha
 
 
-def get_remote_file_text(path_in_repo):
+def get_remote_file_text(path_in_repo, token=""):
+    """优先用 GitHub Contents API raw 读取（带 token、无 raw CDN 5 分钟缓存延迟），失败再回退 raw 域名。"""
     quoted = urllib.parse.quote(path_in_repo)
-    url = "https://raw.githubusercontent.com/%s/%s/%s/%s?t=%d" % (
-        REPO_OWNER, REPO_NAME, BRANCH, quoted, int(beijing_now().timestamp() * 1000))
-    _, raw = http_request(url)
-    return raw
+    ep = "/repos/%s/%s/contents/%s?ref=%s" % (REPO_OWNER, REPO_NAME, quoted, BRANCH)
+    try:
+        return gh_api_raw(token, ep)
+    except Exception:
+        url = "https://raw.githubusercontent.com/%s/%s/%s/%s?t=%d" % (
+            REPO_OWNER, REPO_NAME, BRANCH, quoted, int(beijing_now().timestamp() * 1000))
+        _, raw = http_request(url)
+        return raw
+
+
+def fast_sync_local_repo(repo_root, repo_rel_paths):
+    """尽力把本地 git main 快进到 origin/main（不弹 GCM、不 reset、不碰其他脏文件）。"""
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GCM_INTERACTIVE"] = "Never"
+    base = ["git", "-C", repo_root, "-c", "credential.helper=", "-c", "core.askPass="]
+    if os.name == "nt":
+        base += ["-c", "http.proxy=http://127.0.0.1:7897"]
+    remote = "https://github.com/%s/%s.git" % (REPO_OWNER, REPO_NAME)
+    r1 = subprocess.run(base + ["fetch", remote, "main:refs/remotes/origin/main"],
+                        capture_output=True, text=True, timeout=50, env=env)
+    if r1.returncode != 0:
+        raise RuntimeError("git fetch 失败：" + (r1.stderr or "")[:160])
+    r2 = subprocess.run(base + ["merge", "--ff-only", "origin/main"],
+                        capture_output=True, text=True, timeout=30, env=env)
+    if r2.returncode != 0:
+        raise RuntimeError("本地 main 无法干净快进（可能有分叉或冲突）：" + (r2.stderr or r2.stdout or "")[:160])
 
 
 def publish(args):
@@ -357,7 +416,7 @@ def publish(args):
 
     if args.history is not None:
         try:
-            raw = get_remote_file_text(RADAR_REL)
+            raw = get_remote_file_text(RADAR_REL, token=get_token(repo_root))
         except Exception:
             local_p = os.path.join(repo_root, RADAR_REL) if repo_root else ""
             raw = open(local_p, "r", encoding="utf-8").read() if local_p and os.path.isfile(local_p) else "window.KB_RADAR={days:[]};"
@@ -387,11 +446,12 @@ def publish(args):
     day_obj = validate_briefing(b, repo_root)
 
     # 2) 获取基准 radar.js 与 index.html（remote-only 用远端最新；本地模式也先拉远端最新合并，防止覆盖别的端写的内容）
+    token = get_token(repo_root)
     base_radar_text = ""
     base_index_text = ""
     try:
-        base_radar_text = get_remote_file_text(RADAR_REL)
-        base_index_text = get_remote_file_text(INDEX_REL)
+        base_radar_text = get_remote_file_text(RADAR_REL, token=token)
+        base_index_text = get_remote_file_text(INDEX_REL, token=token)
     except Exception as e:
         if args.remote_only or args.dry_run:
             if args.dry_run:
@@ -421,28 +481,29 @@ def publish(args):
         return 0
 
     # 3) 先发布到 GitHub（REST API 单文件更新，只改这两个文件）
-    token = get_token(repo_root)
     if not token:
         raise RuntimeError("未找到 GitHub token：请配置 KB_GITHUB_TOKEN 或 ~/.config/kb-radar/token（Windows 本机默认读凭据管理器）")
-    sha1 = put_remote_file(token, RADAR_REL, new_radar_js, msg)
-    sha2 = put_remote_file(token, INDEX_REL, new_index_html, msg + "（刷新缓存版本）")
-    print("REMOTE_PUSH_OK radar_commit=%s index_commit=%s" % (sha1[:10], sha2[:10]))
+    commit_sha = put_remote_files(token, {RADAR_REL: new_radar_js, INDEX_REL: new_index_html}, msg)
+    print("REMOTE_PUSH_OK commit=%s（单提交原子更新 radar.js 与 index.html 版本号）" % commit_sha[:10])
 
-    # 4) 若本机有仓库目录，把最新两个文件同步回本地工作区（不 git add/commit，绝不动其他文件）
+    # 4) 若本机有仓库目录，优先 git fetch + 干净快进（远端已含最新内容，本地同步后无残留脏文件、不分叉）
     if not args.remote_only and repo_root:
-        local_r = os.path.join(repo_root, RADAR_REL)
-        local_i = os.path.join(repo_root, INDEX_REL)
-        with open(local_r, "w", encoding="utf-8", newline="\n") as f:
-            f.write(new_radar_js)
-        with open(local_i, "w", encoding="utf-8", newline="\n") as f:
-            f.write(new_index_html)
+        fast_ok = False
         try:
-            subprocess.run(["git", "-C", repo_root, "fetch", "origin", "main"], capture_output=True, timeout=45)
-            # 只快进未触碰本地脏文件的提交（失败也不影响网页）
-            subprocess.run(["git", "-C", repo_root, "merge", "--ff-only", "origin/main"], capture_output=True, timeout=30)
-            print("LOCAL_SYNC_OK 本地工作区 radar.js 与 index.html 已同步为最新发布版本")
+            fast_sync_local_repo(repo_root, [RADAR_REL, INDEX_REL])
+            fast_ok = True
+            print("LOCAL_GIT_FF_OK 本地 git main 已快进到远端最新提交")
         except Exception as e:
-            print("LOCAL_SYNC_NOTE 本地文件已更新（git 状态同步跳过：%s），不影响线上网页" % e)
+            print("LOCAL_GIT_FF_NOTE %s" % e)
+        if not fast_ok:
+            # 兜底把远端最新两个文件写回本地工作区（不 git add/commit，绝不动其他文件）
+            local_r = os.path.join(repo_root, RADAR_REL)
+            local_i = os.path.join(repo_root, INDEX_REL)
+            with open(local_r, "w", encoding="utf-8", newline="\n") as f:
+                f.write(new_radar_js)
+            with open(local_i, "w", encoding="utf-8", newline="\n") as f:
+                f.write(new_index_html)
+            print("LOCAL_FILE_SYNC_OK 本地工作区 radar.js 与 index.html 已写入最新内容（git 分支未强改）")
 
     print("PUBLISH_OK date=%s issue=%s count=%d" % (day_obj["date"], merged_radar["days"][0].get("issue"), len(day_obj["items"])))
     return 0
