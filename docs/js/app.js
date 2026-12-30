@@ -43,6 +43,7 @@
     },
     growthFold: {},
     revFold: {},
+    radarFold: {},
     lastListHash: '#/entries',
     currentChapSubject: '高等数学'
   };
@@ -559,6 +560,7 @@
 
     html += makeupPromptHtml();
     html += questHomeHtml();
+    html += radarHomeCardHtml();
 
     html += '<section class="section"><div class="section-head"><div><h2>学习科目</h2>' +
       '<p class="section-desc">按具体科目归档，点进去就是这一科的全部内容</p></div>' +
@@ -1013,11 +1015,12 @@
       '</g>';
     if (hasToggle) {
       const on = !!n.expanded;
-      inner += '<g class="map-toggle-g" transform="translate(' + w + ',' + (h / 2) + ')" pointer-events="none">' +
-        '<circle class="map-toggle-shadow" cx="0" cy="1.5" r="14"></circle>' +
-        '<circle class="map-toggle-circle" cx="0" cy="0" r="14" fill="url(#' + safe + '-g-gold)"></circle>' +
-        '<line class="map-toggle-line" x1="-6" y1="0" x2="6" y2="0"></line>' +
-        '<line class="map-toggle-line map-toggle-vline" x1="0" y1="-6" x2="0" y2="6"' + (on ? ' style="display:none"' : '') + '></line>' +
+      inner += '<g class="map-toggle-g" data-map-toggle-btn="' + esc(n.id) + '" transform="translate(' + w + ',' + (h / 2) + ')">' +
+        '<circle class="map-toggle-hit" cx="0" cy="0" r="22"></circle>' +
+        '<circle class="map-toggle-shadow" cx="0" cy="1.5" r="14" pointer-events="none"></circle>' +
+        '<circle class="map-toggle-circle" cx="0" cy="0" r="14" fill="url(#' + safe + '-g-gold)" pointer-events="none"></circle>' +
+        '<line class="map-toggle-line" x1="-6" y1="0" x2="6" y2="0" pointer-events="none"></line>' +
+        '<line class="map-toggle-line map-toggle-vline" x1="0" y1="-6" x2="0" y2="6"' + (on ? ' style="display:none"' : '') + ' pointer-events="none"></line>' +
         '</g>';
     } else if (n.href) {
       inner += '<g transform="translate(' + (w - 14) + ',' + (h / 2) + ')" pointer-events="none"><circle r="13" class="map-go-circle"></circle><path d="M -4 0 H 4 M 1 -3 L 4 0 L 1 3" class="map-go-arrow"></path></g>';
@@ -1573,24 +1576,29 @@
   function computeFocusAfterToggle(rootNode, nodeId, exp, fromVb, svg, W, H) {
     const aspect = getSvgAspect(svg);
     const node = findMapNode(rootNode, nodeId);
-    const small = window.innerWidth <= 900;
-    const minFocusW = Math.min(W, small ? 360 : 430);
-    const maxFocusW = Math.min(W, small ? Math.max(430, window.innerWidth * 1.12) : W);
-    const fromW = fromVb ? fromVb.w : Math.min(W, 1200);
-    if (!node) return fitCameraCenter(W, H, aspect);
-    if (!exp) {
-      // 收起：聚焦到被点击节点本身，保持缩放倍率基本不变（平滑平移过去，不乱飞）
-      const w = Math.max(minFocusW, Math.min(Math.min(fromW, W), maxFocusW));
-      return { cx: node.cx, cy: node.cy, w: w };
+    if (!node) return { cx: W / 2, cy: H / 2, w: Math.min(W, H * aspect) };
+    // 原地生长/收回原则：能不改镜头就不改；绝不突然拉近放大怼脸（只允许超宽时最多 1.35 倍轻拉远）
+    const fromW = fromVb ? fromVb.w : Math.min(W, H * aspect);
+    const fromCx = fromVb ? (fromVb.x + fromVb.w / 2) : W / 2;
+    const fromCy = fromVb ? (fromVb.y + fromVb.h / 2) : H / 2;
+    const box = exp ? unionBox([node].concat((node.children || []).slice(0, 6))) : { x: node.cx - node.w / 2, y: node.cy - node.h / 2, w: node.w, h: node.h };
+    let targetW = fromW;
+    if (exp && box.w > fromW * 0.84) {
+      targetW = Math.min(fromW * 1.35, Math.max(fromW, box.w / 0.84));
     }
-    // 展开：包住当前节点与前 8 个直接子节点（避免展开 20 个分支时缩成全景小字）
-    const kids = (node.children || []).slice(0, 8);
-    const box = unionBox([node].concat(kids));
-    const boxCx = box.x + box.w / 2, boxCy = box.y + box.h / 2;
-    let desiredW = Math.max(box.w + 120, (box.h + 120) * aspect);
-    desiredW = Math.max(fromW * 0.55, Math.min(fromW * 1.7, desiredW));
-    desiredW = Math.max(minFocusW, Math.min(maxFocusW, desiredW));
-    return { cx: boxCx, cy: boxCy, w: desiredW };
+    const targetH = targetW / aspect;
+    let cx = fromCx, cy = fromCy;
+    // 最小平移：目标框已在当前舒适视野内时镜头完全不动；超出视野时只挪到刚好露出
+    const padX = targetW * 0.08, padY = targetH * 0.08;
+    const vx1 = cx - targetW / 2 + padX, vx2 = cx + targetW / 2 - padX;
+    const vy1 = cy - targetH / 2 + padY, vy2 = cy + targetH / 2 - padY;
+    if (box.x < vx1) cx -= (vx1 - box.x);
+    else if (box.x + box.w > vx2) cx += (box.x + box.w - vx2);
+    if (box.w > (targetW - padX * 2)) cx = box.x + box.w / 2;
+    if (box.y < vy1) cy -= (vy1 - box.y);
+    else if (box.y + box.h > vy2) cy += (box.y + box.h - vy2);
+    if (box.h > (targetH - padY * 2)) cy = box.y + box.h / 2;
+    return { cx: cx, cy: cy, w: targetW };
   }
 
   function updateMapAllButtons(key, rootNode) {
@@ -1806,6 +1814,31 @@
     } catch (e) { return { x: 0, y: 0 }; }
   }
 
+  function dispatchMapTap(origin, svg, fallbackKey, ev) {
+    if (!origin || !origin.closest) return;
+    const tb = origin.closest('[data-map-toggle-btn]');
+    if (tb && svg.contains(tb)) {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      mapNodeToggle(svg.getAttribute('data-map-key') || fallbackKey, tb.getAttribute('data-map-toggle-btn'));
+      return;
+    }
+    const tg = origin.closest('[data-map-toggle]');
+    if (tg && svg.contains(tg)) {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      mapNodeToggle(svg.getAttribute('data-map-key') || fallbackKey, tg.getAttribute('data-map-toggle'));
+      return;
+    }
+    const link = origin.closest('[data-map-href]');
+    if (link && svg.contains(link)) {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      cancelCamAnim(svg.getAttribute('data-map-key') || fallbackKey);
+      go(link.getAttribute('data-map-href'));
+    }
+  }
+
   function bindMapSvgEvents(svg) {
     if (!svg || svg.getAttribute('data-bound') === '1') return;
     svg.setAttribute('data-bound', '1');
@@ -1814,9 +1847,19 @@
     let pinchDist = 0;
     let pinchMid = null;
     let moved = false;
-    let downTarget = null;
-    let movedOnce = false;
-    let suppressClickAfterDrag = false;
+    let gestureDragged = false;
+    let downNodeEl = null;
+    let ignoreClickUntil = 0;
+
+    const capturePointer = (pid) => {
+      try { if (svg.setPointerCapture) svg.setPointerCapture(pid); } catch (e) { /* ignore */ }
+    };
+    const releasePointer = (pid) => {
+      try { if (svg.hasPointerCapture && svg.hasPointerCapture(pid)) svg.releasePointerCapture(pid); } catch (e) { /* ignore */ }
+    };
+    const closestNodeOf = (el) => {
+      try { return el && el.closest ? el.closest('.map-node-g') : null; } catch (e) { return null; }
+    };
 
     const vb0 = readSvgCamera(svg);
     if (vb0) setSvgCamera(svg, vb0);
@@ -1837,16 +1880,17 @@
     svg.addEventListener('pointerdown', (ev) => {
       if (ev.button != null && ev.button !== 0 && ev.pointerType === 'mouse') return;
       cancelCamAnim(key);
-      try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
-      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      // 关键：按下时不立刻捕获指针！否则松手后的 click 会被浏览器强制改派到 svg 根节点上，加减按钮永远收不到。
+      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, sx: ev.clientX, sy: ev.clientY });
       if (pointers.size === 1) {
         moved = false;
-        movedOnce = false;
-        downTarget = ev.target;
+        gestureDragged = false;
+        downNodeEl = closestNodeOf(ev.target);
       } else {
         moved = true;
-        movedOnce = true;
-        downTarget = null;
+        gestureDragged = true;
+        downNodeEl = null;
+        pointers.forEach((_, pid) => capturePointer(pid));
         const pts = Array.from(pointers.values());
         pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
         pinchMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
@@ -1856,10 +1900,16 @@
     svg.addEventListener('pointermove', (ev) => {
       if (!pointers.has(ev.pointerId)) return;
       const prev = pointers.get(ev.pointerId);
-      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      const dx = ev.clientX - prev.x, dy = ev.clientY - prev.y;
+      prev.x = ev.clientX; prev.y = ev.clientY;
       if (pointers.size === 1) {
-        const dx = ev.clientX - prev.x, dy = ev.clientY - prev.y;
-        if (!moved && (Math.abs(dx) + Math.abs(dy) > 3)) { moved = true; movedOnce = true; }
+        const totalDist = Math.hypot(ev.clientX - prev.sx, ev.clientY - prev.sy);
+        if (!moved && totalDist > 5) {
+          moved = true;
+          gestureDragged = true;
+          // 真正开始拖动后再捕获指针，保证拖出画布边缘仍能连续平移
+          capturePointer(ev.pointerId);
+        }
         if (moved) {
           const vb = readSvgCamera(svg);
           if (!vb) return;
@@ -1898,28 +1948,32 @@
     const endPointer = (ev) => {
       if (!pointers.has(ev.pointerId)) return;
       const before = pointers.size;
+      const p = pointers.get(ev.pointerId);
       pointers.delete(ev.pointerId);
-      if (before === 1) suppressClickAfterDrag = movedOnce;
+      releasePointer(ev.pointerId);
       if (pointers.size < 2) { pinchDist = 0; pinchMid = null; }
-      if (pointers.size === 1) { moved = true; movedOnce = true; }
+      const totalDist = Math.hypot(ev.clientX - p.sx, ev.clientY - p.sy);
+      const isTap = ev.type === 'pointerup' && before === 1 && pointers.size === 0 && !moved && !gestureDragged && totalDist <= 8;
+      if (isTap) {
+        // 在 pointerup 阶段按屏幕真实几何位置找命中元素，并屏蔽紧接着补发的原生 click（防止一次点按触发两次展开/收起）
+        ignoreClickUntil = performance.now() + 500;
+        const hitEl = document.elementFromPoint(ev.clientX, ev.clientY);
+        const targetEl = (hitEl && svg.contains(hitEl)) ? hitEl : (downNodeEl && svg.contains(downNodeEl) ? downNodeEl : ev.target);
+        dispatchMapTap(targetEl, svg, key, null);
+      }
+      if (pointers.size === 0) downNodeEl = null;
     };
     svg.addEventListener('pointerup', endPointer);
     svg.addEventListener('pointercancel', endPointer);
     svg.addEventListener('click', (ev) => {
-      if (suppressClickAfterDrag) { suppressClickAfterDrag = false; return; }
-      const origin = ev.target;
-      const tg = origin && origin.closest ? origin.closest('[data-map-toggle]') : null;
-      const link = origin && origin.closest ? origin.closest('[data-map-href]') : null;
-      if (tg) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        mapNodeToggle(svg.getAttribute('data-map-key') || key, tg.getAttribute('data-map-toggle'));
-      } else if (link) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        cancelCamAnim(svg.getAttribute('data-map-key') || key);
-        go(link.getAttribute('data-map-href'));
+      // pointerup 已处理的 tap 在 500ms 时间窗内忽略原生 click；键盘 Enter/辅助技术触发（detail===0）正常响应
+      if (ev.detail !== 0 && performance.now() < ignoreClickUntil) return;
+      if (ev.detail === 0) {
+        const kbTarget = closestNodeOf(document.activeElement) || ev.target;
+        dispatchMapTap(kbTarget, svg, key, ev);
+        return;
       }
+      dispatchMapTap(ev.target, svg, key, ev);
     });
   }
 
@@ -1962,6 +2016,271 @@
     return Math.max(10, Math.round(fitW / vb.w * 100)) + '%';
   }
 
+
+  /* ---------------- 每日科技风向与电子就业雷达（#/radar） ---------------- */
+  const RADAR_COIN = 15;
+  function radarData() {
+    const d = (typeof window !== 'undefined' && window.KB_RADAR) ? window.KB_RADAR : null;
+    if (!d || !Array.isArray(d.days)) return { updatedAt: '', days: [] };
+    const days = d.days.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    return { updatedAt: d.updatedAt || '', days: days };
+  }
+  function radarTagCls(tag) {
+    const s = String(tag || '');
+    if (s.indexOf('就业') >= 0 || s.indexOf('风口') >= 0) return 'job';
+    if (s.indexOf('AI') >= 0 || s.indexOf('人工智能') >= 0) return 'ai';
+    if (s.indexOf('GitHub') >= 0 || s.indexOf('开源项目') >= 0) return 'gh';
+    if (s.indexOf('芯片') >= 0 || s.indexOf('电子') >= 0 || s.indexOf('嵌入式') >= 0) return 'chip';
+    return 'sci';
+  }
+  function radarWeekday(ds) {
+    const p = String(ds || '').split('-').map(Number);
+    if (p.length < 3 || !p[0]) return '';
+    return '周' + '日一二三四五六'[new Date(p[0], p[1] - 1, p[2]).getDay()];
+  }
+  function radarIsRead(dateStr) {
+    return !!(growth.radarRead && growth.radarRead[dateStr]);
+  }
+  function radarClaimBtnHtml(dateStr, compact) {
+    const done = radarIsRead(dateStr);
+    const label = done ? (compact ? '已读打卡 ✓' : '已读打卡完成 ✓（已领 +' + RADAR_COIN + ' 星币）')
+      : (compact ? '打卡 +' + RADAR_COIN + ' 星币' : '读完了，打卡领 +' + RADAR_COIN + ' 星币');
+    return '<button type="button" class="btn ' + (compact ? 'btn-berry rd-claim-compact' : 'btn-gold rd-claim-btn') + (done ? ' is-done' : '') + '" data-radar-claim="' + esc(dateStr) + '"' + (compact ? ' data-compact="1"' : '') + ' aria-pressed="' + (done ? 'true' : 'false') + '">' + esc(label) + '</button>';
+  }
+  function syncRadarRewardDom() {
+    $$('[data-radar-claim-hint]').forEach((el) => {
+      el.textContent = radarIsRead(el.getAttribute('data-radar-claim-hint')) ? '已领星币 · 去页面看往期' : '读完点一下领星币';
+    });
+    $$('[data-radar-claim]').forEach((btn) => {
+      const d = btn.getAttribute('data-radar-claim');
+      const done = radarIsRead(d);
+      const compact = btn.hasAttribute('data-compact');
+      btn.classList.toggle('is-done', done);
+      btn.setAttribute('aria-pressed', done ? 'true' : 'false');
+      btn.textContent = done
+        ? (compact ? '已读打卡 ✓' : '已读打卡完成 ✓（已领 +' + RADAR_COIN + ' 星币）')
+        : (compact ? '打卡 +' + RADAR_COIN + ' 星币' : '读完了，打卡领 +' + RADAR_COIN + ' 星币');
+    });
+    $$('[data-radar-wallet]').forEach((el) => { el.textContent = '🪙 ' + growth.coins + ' 星币'; });
+    $$('[data-radar-read-count]').forEach((el) => { el.textContent = String(Object.keys(growth.radarRead || {}).length); });
+  }
+  function claimRadar(dateStr) {
+    if (!dateStr) return;
+    if (radarIsRead(dateStr)) {
+      toast('这一天的风向星币已经领过啦，去看点学习卡片或明天 21:15 的新简报吧～', 3200);
+      return;
+    }
+    growth.radarRead = growth.radarRead || {};
+    growth.radarRead[dateStr] = Date.now();
+    changeCoins(RADAR_COIN, '风向雷达简报打卡（' + dateStr + '）');
+    saveGrowth();
+    syncRadarRewardDom();
+    spawnFloatingStars('+' + RADAR_COIN + ' 星币');
+    toast('🎉 风向已读！+' + RADAR_COIN + ' 星币入账，攒够星币去心愿商店换好物～', 3600);
+  }
+  function radarUrlsHtml(urls) {
+    if (!Array.isArray(urls) || !urls.length) return '';
+    const links = urls.filter((u) => u && /^https?:\/\//i.test(String(u.url || ''))).map((u) => {
+      const label = u.label ? String(u.label) : String(u.url).replace(/^https?:\/\//i, '').slice(0, 28);
+      return '<a class="rd-src" href="' + esc(u.url) + '" target="_blank" rel="noopener noreferrer">' + esc(label) + ' ↗</a>';
+    }).join('');
+    return links ? '<div class="rd-links"><span class="rd-links-label">来源</span>' + links + '</div>' : '';
+  }
+  function radarCardsHtml(day) {
+    const items = Array.isArray(day.items) ? day.items : [];
+    if (!items.length) return '<div class="empty-inline">本期简报还在整理中。</div>';
+    const circled = ['①', '②', '③', '④', '⑤', '⑥'];
+    return '<div class="rd-grid">' + items.map((it, idx) => {
+      const cls = radarTagCls(it.tag);
+      const isLead = idx === 0 || cls === 'job';
+      let inner = '';
+      if (Array.isArray(it.points) && it.points.length) {
+        inner += '<div class="rd-points">' + it.points.map((p, pi) =>
+          '<div class="rd-point"><b>' + esc(circled[pi] || (pi + 1) + '.') + ' ' + esc(p.k || '') + '</b><p>' + esc(p.v || '') + '</p></div>'
+        ).join('') + '</div>';
+      }
+      if (it.text) {
+        String(it.text).split(/\n+/).map((s) => s.trim()).filter(Boolean).forEach((para) => {
+          inner += '<p class="rd-text">' + esc(para) + '</p>';
+        });
+      }
+      inner += radarUrlsHtml(it.urls);
+      return '<article class="rd-note rd-c-' + cls + (isLead ? ' rd-note-lead' : '') + '" data-radar-note="' + idx + '">' +
+        '<span class="rd-tape" aria-hidden="true"></span>' +
+        '<div class="rd-note-head"><span class="rd-tag">' + esc(it.tag || '精选') + '</span><span class="rd-idx">' + (idx + 1) + '</span></div>' +
+        (it.title ? '<h3 class="rd-title">' + esc(it.title) + '</h3>' : '') +
+        inner +
+        '</article>';
+    }).join('') + '</div>';
+  }
+  function radarNotesHtml(day) {
+    let h = '';
+    if (day.trendTip || day.trendTitle) {
+      h += '<div class="rd-trend-strip"><span class="rd-trend-kicker">一句话风口</span><div><b>' + esc(day.trendTitle || '') + '</b>' + (day.trendTip ? '<p>' + esc(day.trendTip) + '</p>' : '') + '</div></div>';
+    }
+    h += radarCardsHtml(day);
+    if (day.verified || day.pending) {
+      h += '<div class="rd-honest-box">' +
+        (day.verified ? '<p class="rd-ok">✅ 已核实：' + esc(day.verified) + '</p>' : '') +
+        (day.pending ? '<p class="rd-pend">🔎 趋势判断/待观察：' + esc(day.pending) + '</p>' : '') +
+        '</div>';
+    }
+    return h;
+  }
+  function viewRadar(params) {
+    const data = radarData();
+    const days = data.days;
+    const readCount = Object.keys(growth.radarRead || {}).length;
+
+    let html = '<div class="page-head"><h1>每日风向雷达</h1><p class="page-sub">每晚 21:15 自动推送电子就业风口、AI 前沿、芯片动态和 GitHub 飙升好项目；精选 3～5 则，读完点打卡领 +' + RADAR_COIN + ' 星币。</p></div>';
+
+    html += '<div class="rd-topbar card">' +
+      '<div class="rd-topbar-stats">' +
+        '<span class="rd-wallet-pill" data-radar-wallet>🪙 ' + growth.coins + ' 星币</span>' +
+        '<span class="rd-read-pill">已读打卡 <b data-radar-read-count>' + readCount + '</b> 期</span>' +
+        '<span class="rd-rule-note">每期简报星币只发一次，攒星币可去心愿商店兑换奖励</span>' +
+      '</div>' +
+      '<div class="rd-topbar-actions">' +
+        '<button type="button" class="btn btn-paper" data-radar-refresh="1">↻ 拉取最新简报</button>' +
+        '<a class="btn btn-berry" href="#/growth">去心愿商店看看 →</a>' +
+      '</div>' +
+    '</div>';
+
+    if (!days.length) {
+      return html + '<section class="rd-empty card"><span class="rd-tape"></span><h2>风向雷达即将开刊</h2><p>第一期简报会由每晚 21:15 的定时任务自动推送到这里。你也可以点上方「拉取最新简报」立即检查一次。</p></section>';
+    }
+
+    const dateParam = (params && params.get('date')) || '';
+    let activeDay = days[0];
+    if (dateParam) {
+      const found = days.find((d) => d.date === dateParam);
+      if (found) activeDay = found;
+    }
+    ui.radarActiveDate = activeDay.date;
+
+    if (activeDay.date !== days[0].date) {
+      html += '<div class="rd-not-latest"><span>正在回看 <b>' + esc(activeDay.date) + '</b> 的简报，最新一期是 <b>' + esc(days[0].date) + '</b></span>' +
+        '<a class="btn btn-gold btn-sm" href="#/radar">回到最新一期 →</a></div>';
+    }
+
+    const dtParts = activeDay.date.split('-');
+    html += '<section class="rd-current card" data-radar-current="' + esc(activeDay.date) + '">' +
+      '<span class="rd-tape rd-tape-main" aria-hidden="true"></span>' +
+      '<div class="rd-current-head">' +
+        '<div class="rd-date-stamp"><b>' + esc(dtParts[2] || '') + '</b><span>' + esc(dtParts[1] || '') + '月 · ' + esc(radarWeekday(activeDay.date)) + '</span></div>' +
+        '<div class="rd-current-titlebox">' +
+          '<div class="rd-kicker-row"><span class="rd-issue-badge">' + (activeDay.issue ? '第 ' + esc(String(activeDay.issue)) + ' 期' : '风向简报') + '</span><span class="rd-count-pill">' + (Array.isArray(activeDay.items) ? activeDay.items.length : 0) + ' 则精选</span></div>' +
+          '<h2>' + esc(activeDay.date) + ' · 科技风向与电子就业雷达</h2>' +
+          '<p>适用：电子信息考研 · FPGA / 嵌入式 · 就业方向与风口观察</p>' +
+        '</div>' +
+        '<div class="rd-current-claim">' + radarClaimBtnHtml(activeDay.date, false) + '</div>' +
+      '</div>' +
+      radarNotesHtml(activeDay) +
+    '</section>';
+
+    const histDays = days.filter((d) => d.date !== activeDay.date);
+    if (histDays.length) {
+      const allOpen = histDays.every((d) => !!ui.radarFold[d.date]);
+      html += '<section class="section rd-history-sec">' +
+        '<div class="section-head"><div><h2>往期简报回看</h2><p class="section-desc">保留最近 30 天简报，点任意日期原地展开，或进入主视图细看</p></div>' +
+        '<button type="button" class="collapse-all-btn' + (allOpen ? ' is-open' : '') + '" data-radar-all="1" aria-pressed="' + (allOpen ? 'true' : 'false') + '">' + (allOpen ? '全部收起' : '全部展开') + '</button></div>';
+      html += histDays.map((d) => {
+        const isOpen = !!ui.radarFold[d.date];
+        const tagsPreview = (Array.isArray(d.items) ? d.items : []).map((it) => it.tag).filter(Boolean).slice(0, 5).join(' · ');
+        return '<section class="rd-hist card' + (isOpen ? ' is-open' : '') + '" data-radar-box="' + esc(d.date) + '">' +
+          '<button type="button" class="rd-hist-head" data-radar-fold="' + esc(d.date) + '" aria-expanded="' + (isOpen ? 'true' : 'false') + '">' +
+            '<span class="rd-hist-date"><b>' + esc(d.date.slice(5).replace('-', '/')) + '</b><small>' + esc(radarWeekday(d.date)) + '</small></span>' +
+            '<span class="rd-hist-title"><b>' + esc(d.trendTitle || '科技风向简报') + '</b><small>' + esc(tagsPreview) + '</small></span>' +
+            '<span class="collapse-pill' + (isOpen ? ' is-open' : '') + '">' + (isOpen ? '收起 −' : '展开 +') + '</span>' +
+          '</button>' +
+          '<div class="fold-wrap' + (isOpen ? ' is-open' : '') + '"><div class="fold-inner"' + (isOpen ? '' : ' inert') + '><div class="fold-pad rd-hist-pad">' +
+            '<div class="rd-hist-tools"><span>简报日期：' + esc(d.date) + '</span><div class="rd-hist-tool-btns">' + radarClaimBtnHtml(d.date, true) + '<a class="btn btn-paper btn-sm" href="' + hashWith('/radar', { date: d.date }) + '">放到上方主视图 ↑</a></div></div>' +
+            radarNotesHtml(d) +
+          '</div></div></div>' +
+        '</section>';
+      }).join('') + '</section>';
+    }
+    return html;
+  }
+
+  function syncRadarAllBtn() {
+    const data = radarData();
+    const hist = data.days.filter((d) => d.date !== ui.radarActiveDate);
+    const allOpen = hist.length > 0 && hist.every((d) => !!ui.radarFold[d.date]);
+    $$('[data-radar-all]').forEach((b) => {
+      b.textContent = allOpen ? '全部收起' : '全部展开';
+      b.classList.toggle('is-open', allOpen);
+      b.setAttribute('aria-pressed', allOpen ? 'true' : 'false');
+    });
+  }
+
+  function toggleAllRadarFold() {
+    const data = radarData();
+    const hist = data.days.filter((d) => d.date !== ui.radarActiveDate);
+    const want = !hist.every((d) => !!ui.radarFold[d.date]);
+    hist.forEach((d, i) => {
+      ui.radarFold[d.date] = want;
+      const box = $('[data-radar-box="' + d.date.replace(/"/g, '\\"') + '"]');
+      if (box) syncSectionFoldDom(box, want, '[data-radar-fold]', { staggerDelay: i < 8 ? i * 25 : 0 });
+    });
+    syncRadarAllBtn();
+  }
+
+  function refreshRadarNow(btn) {
+    if (btn && btn.disabled) return;
+    if (btn) { btn.disabled = true; btn.textContent = '正在拉取…'; }
+    const s = document.createElement('script');
+    s.src = location.protocol === 'file:' ? 'data/radar.js' : ('data/radar.js?ts=' + Date.now());
+    s.onload = () => {
+      if (s.parentNode) s.parentNode.removeChild(s);
+      const latest = radarData().days[0];
+      toast(latest ? ('已拉取最新风向数据，当前最新一期：' + latest.date) : '已拉取风向数据', 3200);
+      if (parseHash().path === '/radar') {
+        ui.radarActiveDate = '';
+        const cleanHash = '#/radar';
+        if (location.hash !== cleanHash) history.replaceState(history.state, '', cleanHash);
+        rerenderKeepScroll();
+      }
+    };
+    s.onerror = () => {
+      if (s.parentNode) s.parentNode.removeChild(s);
+      if (btn) { btn.disabled = false; btn.textContent = '↻ 拉取最新简报'; }
+      toast('暂时连不上网络或数据文件还没生成，稍后再试一次', 3200);
+    };
+    document.head.appendChild(s);
+  }
+
+  function radarHomeCardHtml() {
+    const data = radarData();
+    const days = data.days;
+    if (!days.length) return '';
+    const d = days[0];
+    const p = String(d.date || '').split('-');
+    const isToday = d.date === todayStr();
+    const items = Array.isArray(d.items) ? d.items : [];
+    const listHtml = items.slice(0, 4).map((it) => {
+      const cls = radarTagCls(it.tag);
+      return '<li class="rd-hl-li"><span class="rd-dot rd-dot-' + cls + '"></span><span class="rd-hl-text">' + esc(it.title || it.tag || '') + '</span></li>';
+    }).join('') + (items.length > 4 ? '<li class="rd-hl-more">还有 ' + (items.length - 4) + ' 则，点右侧看完整简报 →</li>' : '');
+
+    return '<section class="rd-home card">' +
+      '<span class="rd-home-tape" aria-hidden="true"></span>' +
+      '<div class="rd-home-left">' +
+        '<span class="rd-home-stamp"><b>' + esc(p[2] || '') + '</b><small>' + esc(p[1] || '') + '月 · ' + esc(radarWeekday(d.date)) + '</small></span>' +
+        '<span class="rd-home-time">每晚 21:15 送达</span>' +
+      '</div>' +
+      '<div class="rd-home-main">' +
+        '<div class="rd-home-head"><h2>科技风向 · 电子就业雷达</h2><span class="rd-status-pill' + (isToday ? ' is-today' : '') + '">' + (isToday ? '今日已更新' : ('最新 ' + esc(d.date.slice(5).replace('-', '/')))) + '</span></div>' +
+        '<p class="rd-home-trend"><b>本期风向：</b>' + esc(d.trendTitle || '点击查看今日就业与科技精选') + '</p>' +
+        '<ul class="rd-home-list">' + listHtml + '</ul>' +
+      '</div>' +
+      '<div class="rd-home-side">' +
+        '<a class="btn btn-gold" href="#/radar">看完整简报 →</a>' +
+        radarClaimBtnHtml(d.date, true) +
+        '<small data-radar-claim-hint="' + esc(d.date) + '">' + (radarIsRead(d.date) ? '已领星币 · 去页面看往期' : '读完点一下领星币') + '</small>' +
+      '</div>' +
+    '</section>';
+  }
 
   /* ---------------- WPS 本地打开 ---------------- */
   const isLocalMode = () => location.protocol === 'file:';
@@ -2590,7 +2909,8 @@
       depositHistory: [], penaltyTotal: 0,
       badges: [], stickers: [], skin: 'default',
       pomodoro: null,
-      questCfg: { debtCount: 8, weakCount: 4, freshCount: 2 }
+      questCfg: { debtCount: 8, weakCount: 4, freshCount: 2 },
+      radarRead: {}
     };
   }
 
@@ -4045,6 +4365,7 @@
     if (path.startsWith('/entry/')) return '学习卡片详情';
     if (path === '/weak') return '薄弱点';
     if (path === '/map') return '知识导图';
+    if (path === '/radar') return '风向雷达';
     if (path === '/books') return '电子书库';
     if (path === '/files') return '复习讲义';
     if (path === '/resources') return '资料浏览';
@@ -4090,6 +4411,7 @@
     }
     else if (path === '/weak') html = viewWeak(params);
     else if (path === '/map') html = viewMap(params);
+    else if (path === '/radar') html = viewRadar(params);
     else if (path === '/books') html = viewBooks(params);
     else if (path === '/files') html = viewFiles(params);
     else if (path === '/resources') html = viewResources(params);
@@ -5144,6 +5466,22 @@
       }
       return;
     }
+
+    // ---- 风向雷达：打卡领星币、往期折叠、拉取最新
+    const rClaim = t.closest('[data-radar-claim]');
+    if (rClaim) { claimRadar(rClaim.getAttribute('data-radar-claim')); return; }
+    const rFold = t.closest('[data-radar-fold]');
+    if (rFold) {
+      const dkey = rFold.getAttribute('data-radar-fold');
+      ui.radarFold[dkey] = !ui.radarFold[dkey];
+      const rbox = rFold.closest('[data-radar-box]');
+      if (rbox) syncSectionFoldDom(rbox, !!ui.radarFold[dkey], '[data-radar-fold]');
+      syncRadarAllBtn();
+      return;
+    }
+    if (t.closest('[data-radar-all]')) { toggleAllRadarFold(); return; }
+    const rRef = t.closest('[data-radar-refresh]');
+    if (rRef) { refreshRadarNow(rRef); return; }
 
     // ---- 导图交互按钮与科目 chips（局部切科目，不整页 render）
     const mChip = t.closest('a[data-map-chip]');

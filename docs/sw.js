@@ -1,9 +1,9 @@
 /* 我的知识库 · Service Worker
    策略：网络优先（联网时永远拿最新内容）→ 失败回退本地缓存（离线可看） */
-const CACHE = 'kb-cache-v8';
+const CACHE = 'kb-cache-v9';
 const CORE = [
   './', './index.html', './css/style.css', './js/app.js',
-  './data/entries.js', './data/books.js', './data/files.js', './data/resources.js', './data/ai.js',
+  './data/entries.js', './data/books.js', './data/files.js', './data/resources.js', './data/radar.js', './data/ai.js',
   './assets/ui/study-bg.jpg', './assets/ui/study-bg-mobile.jpg',
   './vendor/marked/marked.min.js', './vendor/mathjax/tex-svg.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'
@@ -42,7 +42,7 @@ self.addEventListener('fetch', (e) => {
         return resp;
       })
       .catch(() =>
-        caches.match(req).then((cached) => cached || (req.mode === 'navigate' ? caches.match('./index.html') : undefined))
+        caches.match(req, { ignoreSearch: true }).then((cached) => cached || (req.mode === 'navigate' ? caches.match('./index.html') : undefined))
       )
   );
 });
