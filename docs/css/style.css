@@ -442,6 +442,14 @@ mjx-container { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
 .book-title { font-size: 13.5px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .book-meta { font-size: 11.5px; color: var(--faint); }
 .book-open { flex: 0 0 auto; font-size: 12px; color: var(--accent); white-space: nowrap; }
+.book-row { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.book-row .book-item { flex: 1 1 auto; min-width: 0; }
+.book-dl {
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
+  padding: 0 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 11px;
+  color: var(--muted); font-size: 12px; white-space: nowrap;
+}
+.book-dl:hover { border-color: #9fd3c8; color: var(--accent); }
 .local-only { flex: 0 0 auto; padding: 2px 7px; border-radius: 999px; background: #f3f4f6; color: #9ca3af; font-size: 11px; white-space: nowrap; }
 
 /* ---------- 复习计划 ---------- */

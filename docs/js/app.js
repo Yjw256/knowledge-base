@@ -484,8 +484,8 @@
     const list = FILES.filter((f) => (!g || f.group === g) &&
       (!q || (String(f.title) + ' ' + String(f.group)).toLowerCase().includes(q.toLowerCase())));
 
-    let html = '<div class="page-head"><h1>复习讲义</h1><p class="page-sub">共 ' + FILES.length + ' 份 Word 讲义 · 点击标题打开 / 下载，用 Word 或 WPS 打开</p></div>';
-    html += '<div class="book-tip">📄 这里收集了我们之前整理好的 Word 复习讲义。点击标题会打开或下载对应的 .docx 文件；如果浏览器只是下载了它，点一下浏览器底部下载栏里的文件名，就会用 Word / WPS 打开。</div>';
+    let html = '<div class="page-head"><h1>复习讲义</h1><p class="page-sub">共 ' + FILES.length + ' 份 Word 讲义 · 点击标题直接在网页里打开，不用下载</p></div>';
+    html += '<div class="book-tip">📄 点击讲义标题会在网页里直接打开预览（不用下载、不用 Word）。需要编辑或打印 Word 原件时，点每一项右侧的「下载 Word」按钮。</div>';
 
     html += '<form class="book-tools" data-route-form="q">' +
       '<input type="search" name="q" value="' + esc(q) + '" placeholder="搜索讲义标题…" />' +
@@ -502,11 +502,19 @@
     } else {
       html += '<div class="book-list">' + list.map((f) => {
         const size = f.sizeKB >= 1024 ? (f.sizeKB / 1024).toFixed(1) + ' MB' : f.sizeKB + ' KB';
+        const icon = f.preview ? '📖' : '📄';
+        const meta = '<span class="book-main"><span class="book-title">' + esc(f.title) + '</span>' +
+          '<span class="book-meta">' + esc(f.group) + ' · ' + esc(String(f.ext || 'docx').toUpperCase()) + ' · ' + size + ' · 更新 ' + esc(f.updated || '') + '</span></span>';
+        if (f.preview) {
+          return '<div class="book-row">' +
+            '<a class="book-item" href="' + encodeBookPath(f.preview) + '" target="_blank" rel="noopener">' +
+            '<span class="book-ico">' + icon + '</span>' + meta +
+            '<span class="book-open">网页打开 ↗</span></a>' +
+            '<a class="book-dl" href="' + encodeBookPath(f.file) + '" target="_blank" rel="noopener" title="下载 Word 原件">下载 Word</a></div>';
+        }
         return '<a class="book-item" href="' + encodeBookPath(f.file) + '" target="_blank" rel="noopener">' +
-          '<span class="book-ico">📄</span>' +
-          '<span class="book-main"><span class="book-title">' + esc(f.title) + '</span>' +
-          '<span class="book-meta">' + esc(f.group) + ' · ' + esc(String(f.ext || 'docx').toUpperCase()) + ' · ' + size + ' · 更新 ' + esc(f.updated || '') + '</span></span>' +
-          '<span class="book-open">打开 ↗</span></a>';
+          '<span class="book-ico">' + icon + '</span>' + meta +
+          '<span class="book-open">打开 / 下载 ↗</span></a>';
       }).join('') + '</div>';
     }
     return html;
@@ -693,10 +701,19 @@
 
     viewEl.innerHTML = html;
 
-    // 正文里指向 Word 讲义的链接，一律新标签打开 / 下载，不把当前页面顶走
+    // 正文里指向 Word 讲义的链接：有网页预览就改为打开预览，避免浏览器强制下载
+    const previewByFile = {};
+    FILES.forEach((f) => { if (f.preview && f.file) previewByFile[f.file] = f.preview; });
     $$('#view .prose a').forEach((a) => {
-      const href = a.getAttribute('href') || '';
-      if (/\.(docx|doc|pptx|xlsx)(\?|#|$)/i.test(href) || href.startsWith('files/')) {
+      let href = a.getAttribute('href') || '';
+      const origHref = href;
+      let clean = href.split('#')[0].split('?')[0].replace(/^\.?\//, '');
+      try { clean = decodeURIComponent(clean); } catch (e) { /* 保留原字符串 */ }
+      if (previewByFile[clean]) {
+        a.setAttribute('href', encodeBookPath(previewByFile[clean]));
+        a.setAttribute('title', '在网页里直接打开预览（不下载）');
+      }
+      if (/\.(docx|doc|pptx|xlsx)(\?|#|$)/i.test(origHref) || origHref.startsWith('files/')) {
         a.target = '_blank';
         a.rel = 'noopener';
       }

@@ -145,6 +145,12 @@ Write-Host "      条目 $($entries.Count) 条 → docs/data/entries.js"
 
 # ---------------------------------------------------------------- 复习讲义（Word 等文档）
 Write-Host '[2/4] 扫描 docs/files 下的复习讲义 ...'
+$prevScript = Join-Path $PSScriptRoot 'build-previews.ps1'
+if (Test-Path -LiteralPath $prevScript) {
+    Write-Host '      生成 Word 网页预览 ...'
+    & $prevScript
+    if ($LASTEXITCODE -ne 0) { $Warnings.Add('Word 网页预览生成脚本返回非零退出码，已继续构建') }
+}
 $FilesDir = Join-Path $SiteDir 'files'
 $FileGroupOrder = @('高频电子线路', '自动控制原理', '模拟电子技术', '数字电子技术', '微机原理与接口技术', '信号与系统', '考研英语', '考研数学', '考研政治')
 
@@ -161,9 +167,13 @@ $handouts = @()
 if (Test-Path -LiteralPath $FilesDir) {
     foreach ($f in (Get-ChildItem -LiteralPath $FilesDir -Recurse -File | Where-Object { $_.Extension -match '^\.(docx|doc|pptx|xlsx)$' })) {
         $relToFiles = ([IO.Path]::GetRelativePath($FilesDir, $f.FullName)) -replace '\\', '/'
+        $relNoExt = $relToFiles -replace '\.[^./]+$', ''
+        $previewRel = 'preview/' + $relNoExt + '/index.html'
+        $previewPath = Join-Path $SiteDir ($previewRel -replace '/', '\')
         $handouts += [ordered]@{
             title   = $f.BaseName
             file    = 'files/' + $relToFiles
+            preview = if ($f.Extension -eq '.docx' -and (Test-Path -LiteralPath $previewPath)) { $previewRel } else { '' }
             group   = (Get-FileGroup $relToFiles)
             domain  = ($relToFiles -split '/')[0]
             ext     = $f.Extension.TrimStart('.').ToLower()
