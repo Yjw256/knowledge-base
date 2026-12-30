@@ -243,20 +243,25 @@
       '<span class="weak-count">' + w.count + ' 题</span></a>';
   }
 
-  function entryCard(e) {
+  function entryCard(e, i) {
     const st = effStatus(e);
-    const tags = (e.tags || []).map((t) => '<span class="tag">' + esc(t) + '</span>').join('');
-    return '<a class="entry-card" href="#/entry/' + encodeURIComponent(e.id) + '">' +
+    const meta = subjectMeta(subjectOf(e), e.domain);
+    const tags = (e.tags || []).slice(0, 4).map((t) => '<span class="tag">' + esc(t) + '</span>').join('');
+    const pal = ((Number(i) || 0) % 6) + 1;
+    return '<a class="entry-card pal-' + pal + '" href="#/entry/' + encodeURIComponent(e.id) + '">' +
+      '<span class="entry-tape" aria-hidden="true"></span>' +
       '<div class="entry-card-top">' +
+        '<span class="entry-stamp">' + esc(meta.stamp) + '</span>' +
+        '<span class="entry-subject">' + esc(meta.title) + '</span>' +
         '<span class="badge t-' + typeClass(e.type) + '">' + esc(e.type) + '</span>' +
-        '<span class="crumb">' + esc(e.domain) + (e.subject ? ' · ' + esc(e.subject) : '') + (e.chapter ? ' · ' + esc(e.chapter) : '') + '</span>' +
         '<span class="status-pill st-' + statusClass(st) + '">' + esc(st) + '</span>' +
       '</div>' +
       '<h3>' + esc(e.title) + '</h3>' +
       '<p class="entry-summary">' + esc(e.summary || '') + '</p>' +
-      '<div class="entry-card-foot"><span>' + esc(e.date || '') + '</span>' +
-        (e.source ? '<span class="dot">·</span><span>' + esc(e.source) + '</span>' : '') +
-        (tags ? '<span class="dot">·</span>' + tags : '') +
+      '<div class="entry-tags">' + tags + '</div>' +
+      '<div class="entry-card-foot">' +
+        '<span class="entry-date">' + esc(e.date || '') + '</span>' +
+        '<span class="entry-open">翻开卡片 <i>→</i></span>' +
       '</div>' +
       '</a>';
   }
@@ -353,18 +358,19 @@
     html += '</section>';
 
     html += '<section class="section"><div class="section-head"><div><h2>最近更新</h2>' +
-      '<p class="section-desc">最新入库的题目、知识卡和课程框架</p></div>' +
+      '<p class="section-desc">最近收进手帐的几张卡片，点开就能接着看</p></div>' +
       '<a class="more" href="#/entries">全部学习卡片 →</a></div>';
     if (!recent.length) html += '<div class="empty">暂无学习卡片</div>';
     else {
-      html += '<div class="timeline">' + recent.map((e) => {
+      html += '<div class="recent-grid">' + recent.map((e, i) => {
         const meta = subjectMeta(subjectOf(e), e.domain);
-        return '<a class="timeline-row card" href="#/entry/' + encodeURIComponent(e.id) + '">' +
-          '<span class="timeline-date">' + esc(e.date || '') + '</span>' +
-          '<span class="badge t-' + typeClass(e.type) + '">' + esc(e.type) + '</span>' +
-          '<span class="timeline-title">' + esc(e.title) + '</span>' +
-          '<span class="timeline-sub">' + esc(meta.title) + '</span>' +
-          '<span class="timeline-arrow">→</span></a>';
+        return '<a class="recent-card card pal-' + ((i % 6) + 1) + '" href="#/entry/' + encodeURIComponent(e.id) + '">' +
+          '<span class="recent-tape" aria-hidden="true"></span>' +
+          '<span class="recent-top"><span class="recent-date">' + esc(e.date || '') + '</span>' +
+          '<span class="badge t-' + typeClass(e.type) + '">' + esc(e.type) + '</span></span>' +
+          '<span class="recent-title">' + esc(e.title) + '</span>' +
+          '<span class="recent-foot"><span class="recent-subject"><span class="recent-dot"></span>' + esc(meta.title) + '</span>' +
+          '<span class="recent-go">翻开看看 <i>→</i></span></span></a>';
       }).join('') + '</div>';
     }
     html += '</section>';
@@ -393,17 +399,24 @@
     const subjects = uniq(ENTRIES.filter((e) => !f.domain || e.domain === f.domain).map((e) => e.subject));
     const chapters = uniq(ENTRIES.filter((e) => (!f.domain || e.domain === f.domain) && (!f.subject || e.subject === f.subject)).map((e) => e.chapter));
 
-    let html = '<div class="page-head"><h1>学习卡片</h1><p class="page-sub">共 ' + ENTRIES.length + ' 张卡片 · 当前筛选出 ' + list.length + ' 张</p></div>';
+    let html = '<div class="page-head cards-head">' +
+      '<span class="cards-head-mark" aria-hidden="true">卡</span>' +
+      '<div><h1>学习卡片</h1><p class="page-sub">把每一道题、每一张知识卡收进手帐 · 共 ' + ENTRIES.length + ' 张卡片，当前筛选出 ' + list.length + ' 张</p></div></div>';
 
     html += '<form class="card toolbar" data-route-form="q">' +
-      '<input type="search" name="q" value="' + esc(f.q) + '" placeholder="在标题、标签、正文中搜索…" />' +
-      '<button class="btn btn-primary" type="submit">搜索</button>' +
-      selHtml('domain', '领域', domains, f.domain) +
-      selHtml('subject', '学科', subjects, f.subject) +
-      selHtml('chapter', '章节', chapters, f.chapter) +
-      selHtml('type', '类型', TYPES, f.type) +
-      selHtml('status', '状态', STATUSES, f.status) +
-      (Object.values(f).some((v) => v) ? '<a class="btn btn-ghost" href="#/entries">清除筛选</a>' : '') +
+      '<div class="toolbar-row toolbar-search">' +
+        '<span class="toolbar-ico" aria-hidden="true">🔍</span>' +
+        '<input type="search" name="q" value="' + esc(f.q) + '" placeholder="在标题、标签、正文中搜索…" />' +
+        '<button class="btn btn-primary" type="submit">搜索</button>' +
+      '</div>' +
+      '<div class="toolbar-filters">' +
+        selHtml('domain', '领域', domains, f.domain) +
+        selHtml('subject', '学科', subjects, f.subject) +
+        selHtml('chapter', '章节', chapters, f.chapter) +
+        selHtml('type', '类型', TYPES, f.type) +
+        selHtml('status', '状态', STATUSES, f.status) +
+        (Object.values(f).some((v) => v) ? '<a class="btn btn-ghost btn-sm" href="#/entries">清除筛选</a>' : '') +
+      '</div>' +
       '</form>';
 
     let chips = '';
@@ -429,7 +442,7 @@
     }
 
     html += '<div class="entry-list">' + (list.length
-      ? list.map(entryCard).join('')
+      ? list.map((e, i) => entryCard(e, i)).join('')
       : '<div class="empty">没有找到符合条件的学习卡片。<br><small>试试清除筛选，或换一个关键词。</small></div>') + '</div>';
     return html;
   }
