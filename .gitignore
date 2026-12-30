@@ -18,3 +18,5 @@ tools/local-files.json
 .DS_Store
 Thumbs.db
 *.tmp
+tools/local-personal.json
+docs/data/local-personal.js

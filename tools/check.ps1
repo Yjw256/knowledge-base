@@ -4,6 +4,7 @@
   作用：校验知识库数据完整性
     - 网站核心文件是否存在（index.html / css / js / vendor / data）
     - 每个 content/*.md：frontmatter 必填字段、id 唯一、type 合法、date 格式、images 文件存在
+    - 隐私防泄露硬闸门：本地个人文件不被 Git 跟踪、受跟踪文件不含本地姓名学号与私密串、公开产物不含本机用户绝对路径
   用法：pwsh -NoProfile -File tools/check.ps1   （有错时退出码 1）
 #>
 [CmdletBinding()]
@@ -78,7 +79,67 @@ if (Test-Path -LiteralPath $ContentDir) {
     }
 }
 
-Write-Host "检查项：$checkCount 项；内容条目：$n 条；唯一 ID：$($ids.Count) 个"
+# 3) 隐私防泄露硬闸门（防止本人姓名学号、私密字符串或本机路径进入 Git / GitHub）
+. (Join-Path $PSScriptRoot 'privacy-guard.ps1')
+$tracked = @(git -C $Root ls-files)
+if ($LASTEXITCODE -ne 0) { Add-Err '无法读取 git ls-files（隐私闸门需要在 Git 仓库内运行）' }
+
+# 3.1 禁止进入仓库的本机个人文件绝不能被跟踪，且 .gitignore 必须覆盖
+foreach ($rel in $tracked) {
+    $checkCount++
+    if (Test-IsForbiddenTrackedPath $rel) {
+        Add-Err "本机私有文件被 Git 跟踪（严禁上传 GitHub）：$rel"
+    }
+}
+$giLines = @()
+$giFile = Join-Path $Root '.gitignore'
+if (Test-Path -LiteralPath $giFile) { $giLines = @(Get-Content -LiteralPath $giFile -Encoding UTF8) }
+foreach ($reqRule in 'tools/local-personal.json', 'docs/data/local-personal.js', 'tools/local-files.json') {
+    $checkCount++
+    $foundRule = $false
+    foreach ($ln in $giLines) {
+        $t = $ln.Trim().Replace('\', '/')
+        if ($t.StartsWith('#')) { continue }
+        if ($t.TrimStart('/') -eq $reqRule) { $foundRule = $true; break }
+    }
+    if (-not $foundRule) { Add-Err ".gitignore 缺少必要忽略规则：$reqRule" }
+}
+
+# 3.2 扫描所有受 Git 跟踪的文本文件，检查是否含本地配置里的姓名/学号/额外私密串
+$needles = @()
+try { $needles = @(Get-PrivacyNeedles $Root) } catch { Add-Err $_.Exception.Message }
+$binaryExts = @('.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.woff', '.woff2', '.ttf', '.otf', '.zip', '.apk', '.jks', '.keystore', '.gz', '.7z', '.rar', '.pdf', '.mp4')
+foreach ($rel in $tracked) {
+    $ext = [System.IO.Path]::GetExtension($rel).ToLowerInvariant()
+    if ($binaryExts -contains $ext) { continue }
+    $full = Join-Path $Root $rel
+    if (-not (Test-Path -LiteralPath $full)) { continue }
+    $text = ''
+    if ((Get-Item -LiteralPath $full).Length -gt 8MB) { continue }
+    try {
+        $bytes = [System.IO.File]::ReadAllBytes($full)
+        $probeLen = [Math]::Min(4096, $bytes.Length)
+        $isBinary = $false
+        for ($bi = 0; $bi -lt $probeLen; $bi++) { if ($bytes[$bi] -eq 0) { $isBinary = $true; break } }
+        if ($isBinary) { continue }
+        $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+    } catch { continue }
+    $checkCount++
+    $hits = @(Find-PrivacyLeaksInText $text $needles)
+    if ($hits.Count -gt 0) {
+        Add-Err "隐私防泄露拦截：Git 跟踪文件 $rel 含 $($hits.Count) 处本地私密字符串（姓名/学号/自定义私密词），请清除后再提交"
+    }
+    # 3.3 公开内容产物（content 与 docs 下）不允许残留本机用户绝对路径
+    $relNorm = $rel.Replace('\', '/')
+    if ($relNorm.StartsWith('content/') -or $relNorm.StartsWith('docs/')) {
+        $pathLeaks = @(Find-AbsolutePathLeaksInText $text)
+        if ($pathLeaks.Count -gt 0) {
+            Add-Err "公开内容产物含本机绝对路径：$relNorm（如 $($pathLeaks[0])）"
+        }
+    }
+}
+
+Write-Host "检查项：$checkCount 项；内容条目：$n 条；唯一 ID：$($ids.Count) 个（含隐私防泄露检查）"
 if ($Errors.Count -gt 0) {
     Write-Host "发现 $($Errors.Count) 个错误：" -ForegroundColor Red
     foreach ($e in $Errors) { Write-Host "  x $e" -ForegroundColor Red }

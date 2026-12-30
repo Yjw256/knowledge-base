@@ -1,6 +1,6 @@
 /* 我的知识库 · Service Worker
    策略：网络优先（联网时永远拿最新内容）→ 失败回退本地缓存（离线可看） */
-const CACHE = 'kb-cache-v7';
+const CACHE = 'kb-cache-v8';
 const CORE = [
   './', './index.html', './css/style.css', './js/app.js',
   './data/entries.js', './data/books.js', './data/files.js', './data/resources.js', './data/ai.js',
@@ -30,6 +30,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/data/local-personal.js')) return;
 
   e.respondWith(
     fetch(req)

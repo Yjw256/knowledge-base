@@ -603,6 +603,23 @@ Write-Host "      拓展资料：初三数学 $mathCount 项 / 高中物理必�
 $LocalMapPath = Join-Path $PSScriptRoot 'local-files.json'
 Write-Utf8 $LocalMapPath ((ConvertTo-Json -InputObject $LocalMap -Depth 4) + "`n")
 
+# 本地个人信息配置（tools/local-personal.json 与 docs/data/local-personal.js 均已 gitignore，只存本机）
+$localPersonalPath = Join-Path $PSScriptRoot 'local-personal.json'
+if (-not (Test-Path -LiteralPath $localPersonalPath)) {
+    Write-Utf8 $localPersonalPath ((ConvertTo-Json -InputObject ([ordered]@{ name = ''; studentId = ''; extraPrivateStrings = @() }) -Depth 4) + "`n")
+}
+$localPersonalObj = [ordered]@{ name = ''; studentId = '' }
+try {
+    $parsedLP = Read-Utf8 $localPersonalPath | ConvertFrom-Json
+    if ($null -ne $parsedLP.name) { $localPersonalObj.name = [string]$parsedLP.name }
+    if ($null -ne $parsedLP.studentId) { $localPersonalObj.studentId = [string]$parsedLP.studentId }
+} catch {
+    $Warnings.Add("local-personal.json 读取失败，已按空本地信息处理：$($_.Exception.Message)")
+}
+$lpJson = ConvertTo-Json -InputObject $localPersonalObj -Depth 4 -Compress
+Write-Utf8 (Join-Path $DataDir 'local-personal.js') ("// 本地专用文件（已被 .gitignore 忽略，不提交 Git）：由 tools/local-personal.json 生成`nwindow.KB_LOCAL_PERSONAL = $lpJson;`n")
+Write-Host '      本地个人信息配置 -> docs/data/local-personal.js（仅本机，不进 Git）'
+
 # ---------------------------------------------------------------- AI 协议
 Write-Host '[5/5] 同步 AI_PROTOCOL.md ...'
 $protoPath = Join-Path $Root 'AI_PROTOCOL.md'
