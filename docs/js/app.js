@@ -279,8 +279,10 @@
     const groups = subjectGroups();
     const wGroups = weakGroups();
     const reviewRows = ENTRIES.map((e) => ({ e: e, info: reviewRoundInfo(e) }));
-    const dueRows = reviewRows.filter((r) => r.info.next <= today)
-      .sort((a, b) => a.info.next.localeCompare(b.info.next) || String(a.e.title).localeCompare(String(b.e.title), 'zh'));
+    const todayRows = sortTodayRows(reviewRows.filter((r) => r.info.next <= today || (r.info.doneToday && r.info.wasDueToday)));
+    const pendingRows = todayRows.filter((r) => !r.info.doneToday);
+    const doneRows = todayRows.filter((r) => r.info.doneToday);
+    const pendingCount = pendingRows.length;
     const recent = ENTRIES.slice()
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.id).localeCompare(String(a.id)))
       .slice(0, 5);
@@ -288,7 +290,10 @@
     const dateText = now.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
     const hour = now.getHours();
     const greet = hour < 6 ? '夜深了，学完这一页就休息吧' : (hour < 12 ? '早上好，今天也来学一点' : (hour < 18 ? '下午好，继续慢慢积累' : '晚上好，来给今天收个尾'));
-    const activeRounds = dueRows.map((r) => r.info.round);
+    const activeRounds = todayRows.map((r) => r.info.round);
+    const reviewCta = pendingCount
+      ? '开始今日复习（' + pendingCount + '）'
+      : (todayRows.length ? '查看今日复习' : '开始今日复习');
 
     let html = '';
     html += '<section class="hero-journal">' +
@@ -297,33 +302,34 @@
         '<h1>' + esc(greet) + '</h1>' +
         '<p class="hero-lead">把高数、专业课和每一次实验都收进这本手帐里；按艾宾浩斯节奏回看，薄弱点一处一处补。</p>' +
         '<div class="hero-actions">' +
-          '<a class="btn btn-primary" href="#/review">开始今日复习' + (dueRows.length ? '（' + dueRows.length + '）' : '') + '</a>' +
-          '<a class="btn btn-paper" href="#/entries">浏览全部条目</a>' +
+          '<a class="btn btn-primary" href="#/review">' + esc(reviewCta) + '</a>' +
+          '<a class="btn btn-paper" href="#/entries">浏览学习卡片</a>' +
           '<a class="btn btn-paper" href="#/files">复习讲义</a>' +
         '</div>' +
       '</div>' +
       '<div class="hero-journal-note"><span class="note-tape"></span><span class="note-kicker">今日待复习</span>' +
-        '<strong>' + dueRows.length + '</strong><span class="note-unit">项到期</span>' +
-        '<span class="note-sub">' + (dueRows.length ? '按遗忘曲线及时回看' : '今天已经清空啦') + '</span></div>' +
+        '<strong>' + pendingCount + '</strong><span class="note-unit">项待复习</span>' +
+        '<span class="note-sub">' + (pendingCount ? '按遗忘曲线及时回看' : (todayRows.length ? '今日已完成 ' + doneRows.length + ' 项' : '今天已经清空啦')) + '</span></div>' +
     '</section>';
 
     html += '<section class="section"><div class="section-head"><div><h2>学习科目</h2>' +
       '<p class="section-desc">按具体科目归档，点进去就是这一科的全部内容</p></div>' +
-      '<a class="more" href="#/entries">全部条目 →</a></div>';
+      '<a class="more" href="#/entries">全部学习卡片 →</a></div>';
     if (!groups.length) {
-      html += '<div class="empty">还没有条目。把题目或笔记发给我，或按 AI_PROTOCOL.md 在 content 下新建 .md 文件。</div>';
+      html += '<div class="empty">还没有学习卡片。把题目或笔记发给我，或按 AI_PROTOCOL.md 在 content 下新建 .md 文件。</div>';
     } else {
       html += '<div class="subject-grid">' + groups.map(subjectCard).join('') + '</div>';
     }
     html += '</section>';
 
     html += '<section class="section"><div class="section-head"><div><h2>今日待复习</h2>' +
-      '<p class="section-desc">艾宾浩斯遗忘曲线：学完后第 1 / 2 / 4 / 7 / 15 / 30 天各回看一次</p></div>' +
+      '<p class="section-desc">艾宾浩斯遗忘曲线：学完后第 1 / 2 / 4 / 7 / 15 / 30 天各回看一次；点「已复习」划掉，再点可撤销</p></div>' +
       '<a class="more" href="#/review">完整复习计划 →</a></div>' +
       '<div class="review-board card">' + stageStrip(activeRounds) +
-      (dueRows.length
-        ? '<div class="review-list today-review-list">' + dueRows.map((r) => reviewRow(r, today)).join('') + '</div>'
-        : '<div class="empty-inline">今天没有到期条目，去学点新东西吧。</div>') +
+      (todayRows.length
+        ? (doneRows.length && !pendingCount ? '<div class="today-done-tip">今天的复习都划掉啦，点「撤销」可以恢复。</div>' : '') +
+          '<div class="review-list today-review-list">' + todayRows.map((r) => reviewRow(r, today)).join('') + '</div>'
+        : '<div class="empty-inline">今天没有到期的学习卡片，去学点新东西吧。</div>') +
       '</div></section>';
 
     html += '<section class="section"><div class="section-head"><div><h2>薄弱知识点</h2>' +
@@ -348,8 +354,8 @@
 
     html += '<section class="section"><div class="section-head"><div><h2>最近更新</h2>' +
       '<p class="section-desc">最新入库的题目、知识卡和课程框架</p></div>' +
-      '<a class="more" href="#/entries">全部条目 →</a></div>';
-    if (!recent.length) html += '<div class="empty">暂无条目</div>';
+      '<a class="more" href="#/entries">全部学习卡片 →</a></div>';
+    if (!recent.length) html += '<div class="empty">暂无学习卡片</div>';
     else {
       html += '<div class="timeline">' + recent.map((e) => {
         const meta = subjectMeta(subjectOf(e), e.domain);
@@ -365,7 +371,7 @@
     return html;
   }
 
-  /* ---------------- 条目列表 ---------------- */
+  /* ---------------- 学习卡片列表 ---------------- */
   function selHtml(name, label, values, current) {
     let h = '<select data-filter="' + esc(name) + '" aria-label="' + esc(label) + '"><option value="">' + esc(label) + '：全部</option>';
     values.forEach((v) => {
@@ -387,7 +393,7 @@
     const subjects = uniq(ENTRIES.filter((e) => !f.domain || e.domain === f.domain).map((e) => e.subject));
     const chapters = uniq(ENTRIES.filter((e) => (!f.domain || e.domain === f.domain) && (!f.subject || e.subject === f.subject)).map((e) => e.chapter));
 
-    let html = '<div class="page-head"><h1>全部条目</h1><p class="page-sub">共 ' + ENTRIES.length + ' 条 · 当前筛选出 ' + list.length + ' 条</p></div>';
+    let html = '<div class="page-head"><h1>学习卡片</h1><p class="page-sub">共 ' + ENTRIES.length + ' 张卡片 · 当前筛选出 ' + list.length + ' 张</p></div>';
 
     html += '<form class="card toolbar" data-route-form="q">' +
       '<input type="search" name="q" value="' + esc(f.q) + '" placeholder="在标题、标签、正文中搜索…" />' +
@@ -424,21 +430,24 @@
 
     html += '<div class="entry-list">' + (list.length
       ? list.map(entryCard).join('')
-      : '<div class="empty">没有符合条件的条目。<br><small>试试清除筛选，或换一个关键词。</small></div>') + '</div>';
+      : '<div class="empty">没有找到符合条件的学习卡片。<br><small>试试清除筛选，或换一个关键词。</small></div>') + '</div>';
     return html;
   }
 
-  /* ---------------- 条目详情 ---------------- */
+  /* ---------------- 学习卡片详情 ---------------- */
   function viewEntry(id) {
     const e = ENTRIES.find((x) => x.id === id);
     if (!e) return notFound('找不到这条内容（id: ' + id + '）');
     const st = effStatus(e);
     const rev = state.reviews[e.id];
-    const revText = rev ? ('上次复习 ' + rev.last + ' · 下次回看 ' + rev.next) : ('录入于 ' + (e.date || '') + ' · 尚未复习');
+    const doneToday = !!(rev && rev.doneOn === todayStr());
+    const revText = rev
+      ? (doneToday ? '今天已复习 · 下次回看 ' + rev.next + '（再点「撤销」可恢复）' : '上次复习 ' + rev.last + ' · 下次回看 ' + rev.next)
+      : ('录入于 ' + (e.date || '') + ' · 尚未复习');
     const imgs = (e.images || []).map((img) =>
       '<figure class="entry-figure"><img class="entry-img" src="' + esc(img) + '" alt="' + esc(e.title) + ' 配图" data-zoom loading="lazy" /></figure>').join('');
 
-    let html = '<a class="back-link" href="#/entries">← 返回条目列表</a>';
+    let html = '<a class="back-link" href="#/entries">← 返回学习卡片</a>';
     html += '<article class="entry-detail card">';
     html += '<header class="entry-head"><div class="entry-card-top">' +
       '<span class="badge t-' + typeClass(e.type) + '">' + esc(e.type) + '</span>' +
@@ -454,7 +463,7 @@
     html += '<div class="entry-actions"><div class="status-group">' +
       STATUSES.map((s) => '<button type="button" class="chip-btn st-' + statusClass(s) + (s === st ? ' active' : '') + '" data-set-status="' + s + '" data-id="' + esc(e.id) + '">' + s + '</button>').join('') +
       '</div>' +
-      '<button type="button" class="btn btn-primary" data-review-done="' + esc(e.id) + '">✓ 已复习</button>' +
+      reviewButtonHtml(e, false) +
       '<button type="button" class="btn" data-toggle-raw>查看原文 .md</button></div>';
     html += '<div class="review-info">' + esc(revText) + ' · 文件：' + esc(e.file || '') + '</div></header>';
     html += imgs;
@@ -549,12 +558,12 @@
       const count = ENTRIES.filter((e) => String(e.chapter || '').includes(no) || String(e.chapter || '').includes(name)).length;
       return { label: no + ' ' + name, count: count, href: hashWith('/entries', { chapter: no }) };
     });
-    let html = '<div class="page-head"><h1>知识导图</h1><p class="page-sub">节点的颜色越深 = 内容越多；点节点可以查看对应的条目。</p></div>';
+    let html = '<div class="page-head"><h1>知识导图</h1><p class="page-sub">节点的颜色越深 = 内容越多；点节点可以查看对应的学习卡片。</p></div>';
     html += '<div class="map-wrap"><h2>学习科目地图</h2><p class="map-tip">按具体科目展开（考研数学、各门专业课，以后新增的实验项目也会自动长出来）。</p>' +
       svgMap('我的知识库', subjectNodes) + '</div>';
     html += '<div class="map-wrap"><h2>高等数学 · 章节地图</h2><p class="map-tip">按课件章节：函数极限连续 → 一元微分 → 一元积分 → 常微分方程 → 多元微分 → 二重积分 → 无穷级数 → 空间解析几何 → 多元积分。</p>' +
       svgMap('高等数学', chapterNodes) + '</div>';
-    html += '<p class="ai-hint">线代 / 概率 / 各门专业课的导图，等对应条目多起来后再补。</p>';
+    html += '<p class="ai-hint">线代 / 概率 / 各门专业课的导图，等对应学习卡片多起来后再补。</p>';
     return html;
   }
 
@@ -662,16 +671,46 @@
 
   function reviewRoundInfo(e) {
     const rev = state.reviews[e.id];
+    const today = todayStr();
     const step = rev && Number.isFinite(Number(rev.step))
       ? Math.max(0, Math.min(Number(rev.step), INTERVALS.length - 1))
       : 0;
-    return {
-      rev: rev,
-      step: step,
-      round: Math.min(step + 1, INTERVALS.length),
-      interval: INTERVALS[step],
-      next: dueDateOf(e)
-    };
+    const doneToday = !!(rev && rev.doneOn === today);
+    const prev = rev && rev.prev && typeof rev.prev === 'object' ? rev.prev : null;
+    let wasDueToday = false;
+    if (doneToday) {
+      if (typeof rev.wasDue === 'boolean') wasDueToday = rev.wasDue;
+      else if (prev && prev.next) wasDueToday = prev.next <= today;
+      else wasDueToday = addDays(e.date || today, INTERVALS[0]) <= today;
+    }
+    let prevStep = step;
+    if (doneToday) {
+      prevStep = prev && Number.isFinite(Number(prev.step))
+        ? Math.max(0, Math.min(Number(prev.step), INTERVALS.length - 1))
+        : Math.max(0, step - 1);
+    }
+    const round = Math.min((doneToday ? prevStep : step) + 1, INTERVALS.length);
+    const interval = INTERVALS[doneToday ? prevStep : step];
+    const next = dueDateOf(e);
+    const dueKey = doneToday ? ((prev && prev.next) || today) : next;
+    return { rev: rev, step: step, round: round, interval: interval, next: next, doneToday: doneToday, wasDueToday: wasDueToday, dueKey: dueKey };
+  }
+
+  function sortTodayRows(rows) {
+    return rows.slice().sort((a, b) =>
+      String(a.info.dueKey).localeCompare(String(b.info.dueKey)) ||
+      String(a.e.title).localeCompare(String(b.e.title), 'zh'));
+  }
+
+  function reviewButtonHtml(e, small) {
+    const info = reviewRoundInfo(e);
+    const cls = 'btn ' + (small ? 'btn-sm ' : '') + 'btn-review' + (info.doneToday ? ' is-done' : '');
+    if (info.doneToday) {
+      return '<button type="button" class="' + cls + '" data-review-done="' + esc(e.id) + '" aria-label="撤销今日复习，恢复为待复习">' +
+        '<span class="btn-ico" aria-hidden="true">↺</span><span>撤销</span></button>';
+    }
+    return '<button type="button" class="' + cls + '" data-review-done="' + esc(e.id) + '" aria-label="标记为已复习">' +
+      '<span class="btn-ico" aria-hidden="true">✓</span><span>已复习</span></button>';
   }
 
   function stageStrip(activeRounds) {
@@ -683,47 +722,79 @@
     }).join('') + '</div>';
   }
 
-  function recordReview(id) {
+  function toggleReview(id) {
     const today = todayStr();
-    const cur = state.reviews[id] || { step: 0 };
-    const curStep = Number.isFinite(Number(cur.step))
+    const cur = state.reviews[id] || null;
+    if (cur && cur.doneOn === today) {
+      if (cur.prev && typeof cur.prev === 'object') state.reviews[id] = Object.assign({}, cur.prev);
+      else delete state.reviews[id];
+      saveState();
+      return { done: false, msg: '已恢复为待复习，今天再来一次也可以' };
+    }
+    const curStep = cur && Number.isFinite(Number(cur.step))
       ? Math.max(0, Math.min(Number(cur.step), INTERVALS.length - 1))
       : 0;
     const nextStep = Math.min(curStep + 1, INTERVALS.length - 1);
     const next = addDays(today, INTERVALS[nextStep]);
-    state.reviews[id] = { step: nextStep, last: today, next: next };
+    const entry = ENTRIES.find((x) => x.id === id);
+    const oldNext = cur && cur.next ? cur.next : addDays((entry && entry.date) || today, INTERVALS[0]);
+    const prev = cur ? { step: cur.step, last: cur.last, next: cur.next } : null;
+    state.reviews[id] = {
+      step: nextStep,
+      last: today,
+      next: next,
+      doneOn: today,
+      wasDue: oldNext <= today,
+      prev: prev
+    };
     saveState();
     const roundNo = Math.min(nextStep + 1, INTERVALS.length);
-    return '已记录，下次回看：' + next + '（' + INTERVALS[nextStep] + ' 天后 · 第 ' + roundNo + ' 轮）';
+    return { done: true, msg: '已划掉，下次回看：' + next + '（' + INTERVALS[nextStep] + ' 天后 · 第 ' + roundNo + ' 轮）；再点一次可撤销' };
   }
 
   function reviewRow(r, today) {
     const e = r.e;
     const info = r.info || reviewRoundInfo(e);
+    const subject = subjectMeta(subjectOf(e), e.domain).title;
+    if (info.doneToday) {
+      const d = diffDays(today, info.next);
+      const nextText = d < 0 ? '已排期 ' + info.next : (d === 0 ? '今天' : (d === 1 ? '明天（' + info.next + '）' : d + ' 天后（' + info.next + '）'));
+      return '<div class="review-row done">' +
+        '<span class="badge t-' + typeClass(e.type) + '">' + esc(e.type) + '</span>' +
+        '<span class="r-main"><a class="r-title" href="#/entry/' + encodeURIComponent(e.id) + '">' + esc(e.title) + '</a>' +
+        '<span class="r-meta">' + esc(subject) + ' · 今天已复习 · 下一轮：' + esc(nextText) + '</span></span>' +
+        reviewButtonHtml(e, true) + '</div>';
+    }
     const d = diffDays(today, info.next);
     const when = d < 0 ? '已逾期 ' + (-d) + ' 天' : (d === 0 ? '今天到期' : (d === 1 ? '明天' : d + ' 天后（' + info.next + '）'));
-    const subject = subjectMeta(subjectOf(e), e.domain).title;
     return '<div class="review-row">' +
       '<span class="badge t-' + typeClass(e.type) + '">' + esc(e.type) + '</span>' +
       '<span class="r-main"><a class="r-title" href="#/entry/' + encodeURIComponent(e.id) + '">' + esc(e.title) + '</a>' +
       '<span class="r-meta">' + esc(subject) + ' · ' + when + ' · 第 ' + info.round + ' 轮（间隔 ' + info.interval + ' 天）' +
       (info.rev ? ' · 已复习 ' + info.step + ' 轮' : ' · 尚未复习') + '</span></span>' +
-      '<button type="button" class="btn btn-sm btn-primary" data-review-done="' + esc(e.id) + '">✓ 已复习</button></div>';
+      reviewButtonHtml(e, true) + '</div>';
   }
 
   function viewReview() {
     const today = todayStr();
     const rows = ENTRIES.map((e) => ({ e: e, info: reviewRoundInfo(e) }));
-    const due = rows.filter((r) => r.info.next <= today).sort((a, b) => a.info.next.localeCompare(b.info.next));
-    const upcoming = rows.filter((r) => r.info.next > today).sort((a, b) => a.info.next.localeCompare(b.info.next));
-    const activeRounds = due.map((r) => r.info.round);
+    const todayRows = sortTodayRows(rows.filter((r) => r.info.next <= today || r.info.doneToday));
+    const upcoming = rows.filter((r) => r.info.next > today && !r.info.doneToday)
+      .sort((a, b) => a.info.next.localeCompare(b.info.next) || String(a.e.title).localeCompare(String(b.e.title), 'zh'));
+    const activeRounds = todayRows.map((r) => r.info.round);
+    const pendingCount = todayRows.filter((r) => !r.info.doneToday).length;
+    const doneCount = todayRows.length - pendingCount;
+    const dueTitle = doneCount
+      ? '今天该回看（待复习 ' + pendingCount + ' · 已完成 ' + doneCount + '）'
+      : '今天该回看（' + pendingCount + '）';
 
-    let html = '<div class="page-head"><h1>复习计划</h1><p class="page-sub">按艾宾浩斯遗忘曲线安排：学完后第 1、2、4、7、15、30 天各回看一次；点「已复习」会自动排下一轮。</p></div>';
+    let html = '<div class="page-head"><h1>复习计划</h1><p class="page-sub">按艾宾浩斯遗忘曲线安排：学完后第 1、2、4、7、15、30 天各回看一次；点「已复习」会划掉并排下一轮，再点「撤销」可恢复。</p></div>';
     html += '<div class="review-board card">' + stageStrip(activeRounds) + '</div>';
-    html += '<section class="section"><div class="section-head"><h2>今天该回看（' + due.length + '）</h2></div>';
-    html += due.length
-      ? '<div class="review-list">' + due.map((r) => reviewRow(r, today)).join('') + '</div>'
-      : '<div class="empty">今天没有到期的条目 🎉</div>';
+    html += '<section class="section"><div class="section-head"><h2>' + dueTitle + '</h2></div>';
+    html += todayRows.length
+      ? (doneCount && !pendingCount ? '<div class="today-done-tip">今天的复习都划掉啦，点「撤销」可以恢复。</div>' : '') +
+        '<div class="review-list">' + todayRows.map((r) => reviewRow(r, today)).join('') + '</div>'
+      : '<div class="empty">今天没有到期的学习卡片 🎉</div>';
     html += '</section>';
 
     html += '<section class="section"><div class="section-head"><h2>接下来（' + upcoming.length + '）</h2></div>';
@@ -786,8 +857,8 @@
 
   function pageTitle(path) {
     if (path === '/') return '首页';
-    if (path === '/entries') return '全部条目';
-    if (path.startsWith('/entry/')) return '条目详情';
+    if (path === '/entries') return '学习卡片';
+    if (path.startsWith('/entry/')) return '学习卡片详情';
     if (path === '/weak') return '薄弱点';
     if (path === '/map') return '知识导图';
     if (path === '/books') return '电子书库';
@@ -932,9 +1003,9 @@
 
     const revBtn = t.closest('[data-review-done]');
     if (revBtn) {
-      const msg = recordReview(revBtn.getAttribute('data-review-done'));
+      const res = toggleReview(revBtn.getAttribute('data-review-done'));
       render();
-      toast(msg);
+      toast(res.msg);
       return;
     }
 
