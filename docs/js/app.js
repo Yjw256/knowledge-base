@@ -441,7 +441,7 @@
 
     let html = '<div class="page-head"><h1>电子书库</h1><p class="page-sub">共 ' + BOOKS.length + ' 本 PDF · 点击书名用浏览器内置阅读器打开原书</p></div>';
     if (isLocal) html += '<div class="book-tip">📂 当前是<b>本地打开</b>：点书名会在新标签页打开本机的 PDF 原件（PDF 不进 Git 仓库）。</div>';
-    else html += '<div class="book-tip offline">🌐 当前是在线访问：电子书 PDF 不在仓库里，标着「仅本机」的书要在自己电脑上打开网站才能点开。</div>';
+    else html += '<div class="book-tip offline">🌐 当前是<b>在线访问</b>（GitHub Pages）：' + BOOKS.length + ' 本 PDF 都在你电脑本地，没有上传到 GitHub，所以这里点不开。<br><b>在电脑上怎么打开：</b>双击 <code>D:\\Users\\Desktop\\高数\\打开本地版知识库.bat</code>（或直接双击 <code>docs\\index.html</code>），进「电子书库」点书名就能打开 PDF。</div>';
 
     html += '<form class="book-tools" data-route-form="q">' +
       '<input type="search" name="q" value="' + esc(q) + '" placeholder="搜索书名…" />' +
@@ -464,7 +464,7 @@
         if (isLocal) {
           return '<a class="book-item" href="' + encodeBookPath(b.file) + '" target="_blank" rel="noopener">' + main + '<span class="book-open">打开 ↗</span></a>';
         }
-        return '<div class="book-item disabled" title="PDF 不在仓库里，只有本机打开网站时才能点开">' + main + '<span class="local-only">仅本机</span></div>';
+        return '<div class="book-item disabled" data-local-book="1" role="button" tabindex="0" title="点击查看怎么打开本地 PDF">' + main + '<span class="local-only">仅本机</span></div>';
       }).join('') + '</div>';
     }
     return html;
@@ -583,13 +583,13 @@
   }
 
   let toastTimer = null;
-  function toast(msg) {
+  function toast(msg, ms) {
     const t = $('#toast');
     if (!t) return;
     t.textContent = msg;
     t.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, 2400);
+    toastTimer = setTimeout(() => { t.hidden = true; }, ms || 2400);
   }
 
   function openLightbox(src) {
@@ -672,6 +672,12 @@
     if (zoomEl) { openLightbox(zoomEl.getAttribute('src')); return; }
 
     if (t.id === 'lightbox' || t.closest('#lightbox .close')) { closeLightbox(); return; }
+
+    const localBook = t.closest('[data-local-book]');
+    if (localBook) {
+      toast('这本 PDF 在你电脑本地（没上传 GitHub）：请在电脑上双击「打开本地版知识库.bat」或 docs/index.html，进电子书库点书名就能打开', 5200);
+      return;
+    }
 
     const stBtn = t.closest('[data-set-status]');
     if (stBtn) {

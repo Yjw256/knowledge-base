@@ -436,6 +436,7 @@ mjx-container { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
 }
 .book-item:hover { border-color: #9fd3c8; }
 .book-item.disabled { background: #fbfbf9; color: var(--faint); }
+.book-item.disabled[data-local-book] { cursor: pointer; }
 .book-ico { flex: 0 0 auto; font-size: 18px; }
 .book-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .book-title { font-size: 13.5px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }

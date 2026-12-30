@@ -5,7 +5,7 @@
 - **在线地址**：https://yjw256.github.io/knowledge-base/
 - **仓库**：https://github.com/Yjw256/knowledge-base
 - **内容**：`content/` 下一条目一个 Markdown 文件（题目 / 知识卡 / 笔记 / 实验记录 / 项目）
-- **网站**：`docs/` 纯静态站点（原生 HTML/CSS/JS），本地双击 `docs/index.html` 即可打开，也可用 GitHub Pages 在线访问（`docs/.nojekyll` 用来关闭 Jekyll，保证 `AI_PROTOCOL.md` 按原文访问）
+- **网站**：`docs/` 纯静态站点（原生 HTML/CSS/JS），本地双击根目录 `打开本地版知识库.bat`（或 `docs/index.html`）即可打开并点开本机 PDF，也可用 GitHub Pages 在线访问（在线版打不开本机 PDF；`docs/.nojekyll` 用来关闭 Jekyll，保证 `AI_PROTOCOL.md` 按原文访问）
 - **AI 协作**：所有 AI 先读根目录的 `AI_PROTOCOL.md`（含版本号自检规则）
 - **电子书**：`*.pdf` 和 `课件/` 留在本机不进 Git，网站书库在本地打开时可点开 PDF，在线显示「仅本机」
 - **手机 App**：安卓 WebView 外壳 APK 在 `docs/download/knowledge-base.apk`（网站页脚可下载），源码与打包脚本在 `android/`（见 `android/README.md`）
