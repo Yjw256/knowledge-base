@@ -3,8 +3,9 @@
   tools/build.ps1
   作用：
     1) 扫描 content/**/*.md（Markdown + frontmatter）→ 生成 docs/data/entries.js
-    2) 扫描本机全部 PDF（不进 Git）→ 生成 docs/data/books.js（电子书库目录）
-    3) 复制 AI_PROTOCOL.md 到 docs/，并生成 docs/data/ai.js（版本号 + 全文）
+    2) 扫描 docs/files/ 下的 Word 讲义 → 生成 docs/data/files.js（复习讲义目录）
+    3) 扫描本机全部 PDF（不进 Git）→ 生成 docs/data/books.js（电子书库目录）
+    4) 复制 AI_PROTOCOL.md 到 docs/，并生成 docs/data/ai.js（版本号 + 全文）
   用法：pwsh -NoProfile -File tools/build.ps1
 #>
 [CmdletBinding()]
@@ -124,7 +125,7 @@ function ConvertTo-Entry {
     }
 }
 
-Write-Host '[1/3] 解析 content/*.md ...'
+Write-Host '[1/4] 解析 content/*.md ...'
 $entries = @()
 if (Test-Path -LiteralPath $ContentDir) {
     $seenIds = @{}
@@ -142,8 +143,42 @@ $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 Write-Utf8 (Join-Path $DataDir 'entries.js') ("// 自动生成于 $stamp，请勿手改。改 content/ 后运行 tools/build.ps1`nwindow.DB_ENTRIES = $entriesJson;`n")
 Write-Host "      条目 $($entries.Count) 条 → docs/data/entries.js"
 
+# ---------------------------------------------------------------- 复习讲义（Word 等文档）
+Write-Host '[2/4] 扫描 docs/files 下的复习讲义 ...'
+$FilesDir = Join-Path $SiteDir 'files'
+$FileGroupOrder = @('高频电子线路', '自动控制原理', '模拟电子技术', '数字电子技术', '微机原理与接口技术', '信号与系统', '考研英语', '考研数学', '考研政治')
+
+function Get-FileGroup([string]$relToFiles) {
+    $parts = $relToFiles -split '/'
+    # docs/files/大学课程/<课程名>/xxx.docx → 按课程分组
+    if ($parts.Count -ge 3 -and $parts[0] -eq '大学课程') { return $parts[1] }
+    # docs/files/考研英语/xxx.docx → 按学科分组
+    if ($parts.Count -ge 2) { return $parts[0] }
+    return '其他'
+}
+
+$handouts = @()
+if (Test-Path -LiteralPath $FilesDir) {
+    foreach ($f in (Get-ChildItem -LiteralPath $FilesDir -Recurse -File | Where-Object { $_.Extension -match '^\.(docx|doc|pptx|xlsx)$' })) {
+        $relToFiles = ([IO.Path]::GetRelativePath($FilesDir, $f.FullName)) -replace '\\', '/'
+        $handouts += [ordered]@{
+            title   = $f.BaseName
+            file    = 'files/' + $relToFiles
+            group   = (Get-FileGroup $relToFiles)
+            domain  = ($relToFiles -split '/')[0]
+            ext     = $f.Extension.TrimStart('.').ToLower()
+            sizeKB  = [math]::Round($f.Length / 1KB)
+            updated = $f.LastWriteTime.ToString('yyyy-MM-dd')
+        }
+    }
+}
+$handouts = @($handouts | Sort-Object @{ Expression = { $i = [array]::IndexOf($FileGroupOrder, $_.group); if ($i -lt 0) { 999 } else { $i } } }, @{ Expression = { $_.title }; Descending = $false })
+$filesJson = ConvertTo-Json -InputObject @($handouts) -Depth 6 -Compress
+Write-Utf8 (Join-Path $DataDir 'files.js') ("// 自动生成于 $stamp，请勿手改。新增 Word 讲义到 docs/files/ 后运行 tools/build.ps1`nwindow.DB_FILES = $filesJson;`n")
+Write-Host "      复习讲义 $($handouts.Count) 份 → docs/data/files.js"
+
 # ---------------------------------------------------------------- 电子书库
-Write-Host '[2/3] 扫描本机 PDF ...'
+Write-Host '[3/4] 扫描本机 PDF ...'
 $GroupOrder = @('教材讲义', '习题册', '公式手册', '课件·笔记小结', '课件·讲义', '课件·基础习题册详解', '课件·课后作业', '课件·周测与答案', '课件·测试卷', '课件·其他')
 
 function Get-BookGroup([string]$rel) {
@@ -182,7 +217,7 @@ Write-Utf8 (Join-Path $DataDir 'books.js') ("// 自动生成于 $stamp，请勿�
 Write-Host "      电子书 $($books.Count) 本 → docs/data/books.js"
 
 # ---------------------------------------------------------------- AI 协议
-Write-Host '[3/3] 同步 AI_PROTOCOL.md ...'
+Write-Host '[4/4] 同步 AI_PROTOCOL.md ...'
 $protoPath = Join-Path $Root 'AI_PROTOCOL.md'
 $protoRaw = Read-Utf8 $protoPath
 $pv = [regex]::Match($protoRaw, '(?m)^protocol_version:\s*(\d+)').Groups[1].Value

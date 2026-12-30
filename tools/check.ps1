@@ -19,7 +19,7 @@ function Add-Err([string]$msg) { $script:Errors.Add($msg) }
 # 1) 核心文件
 $core = @(
     'index.html', 'css\style.css', 'js\app.js',
-    'data\entries.js', 'data\books.js', 'data\ai.js',
+    'data\entries.js', 'data\books.js', 'data\files.js', 'data\ai.js',
     'AI_PROTOCOL.md',
     'vendor\mathjax\tex-svg.js', 'vendor\marked\marked.min.js',
     'manifest.webmanifest', 'sw.js'

@@ -1,6 +1,6 @@
 ---
-protocol_version: 1
-protocol_updated: 2026-12-29
+protocol_version: 2
+protocol_updated: 2026-12-30
 ---
 
 # AI 协作协议（个人知识库 · AI_PROTOCOL.md）
@@ -33,11 +33,12 @@ protocol_updated: 2026-12-29
 │  └─ 通用笔记/
 ├─ docs/                        # 网站本体（GitHub Pages 发布目录）
 │  ├─ index.html  css/  js/
-│  ├─ data/*.js                 # 构建产物（entries.js / books.js / ai.js），禁止手改
+│  ├─ data/*.js                 # 构建产物（entries.js / books.js / files.js / ai.js），禁止手改
 │  ├─ assets/questions/         # 题目截图等图片
+│  ├─ files/                    # 复习讲义（Word .docx 等，可进 Git；「复习讲义」页自动列出）
 │  ├─ vendor/                   # MathJax、marked 本地库
 │  └─ AI_PROTOCOL.md            # 本文件的副本（构建时自动复制，供在线 AI 读取）
-├─ tools/build.ps1              # 构建：md → entries.js；扫 PDF → books.js；生成 ai.js
+├─ tools/build.ps1              # 构建：md → entries.js；扫 docs/files → files.js；扫 PDF → books.js；生成 ai.js
 ├─ tools/check.ps1              # 校验：图片、文件、ID 唯一性
 ├─ AI_PROTOCOL.md               # ★ 本文件（唯一规范）
 ├─ AGENTS.md / CLAUDE.md        # 指针：先读 AI_PROTOCOL.md
@@ -135,6 +136,7 @@ status: 未掌握
 
 1. 读本文件并做版本号自检（见 §0）
 2. 在 `content/` 下新建或找到对应的 `.md`；用户截图存到 `docs/assets/questions/` 并在 `images` 引用
+   - 如果是整理好的 Word 复习讲义，复制到 `docs/files/<领域>/<课程或学科>/`，运行构建后会自动出现在网站「复习讲义」页；不要改原文件
 3. 运行构建：`pwsh -NoProfile -File tools/build.ps1`（没有 pwsh 就用 `powershell -File tools/build.ps1`）
 4. 运行校验：`pwsh -NoProfile -File tools/check.ps1`，有错先修
 5. 能操作 git 时：`git add content docs/assets` → `git commit -m "add: <学科>-<短标题>"` → `git push`
@@ -142,7 +144,7 @@ status: 未掌握
 ## 5. 红线
 
 - 不改、不删、不移动 `*.pdf` 和 `课件/` 文件夹里的任何文件
-- 不手改 `docs/data/*.js`（构建产物）；不把 PDF 提交进仓库
+- 不手改 `docs/data/*.js`（构建产物）；不把 PDF 提交进仓库；Word 讲义（`.docx` 等）放 `docs/files/` 可以进仓库（先确认不含隐私）
 - 一次只改自己的条目文件，不覆盖别人写的内容
 - 不改 `docs/` 里的代码，除非用户明确要求改网站
 - 不把 API key、密码、个人隐私写进仓库
@@ -157,3 +159,4 @@ status: 未掌握
 ## 7. 变更记录
 
 - v1 · 2026-12-29 · 初始版本：目录规范、条目格式、回答风格、工作流程、红线
+- v2 · 2026-12-30 · 新增 `docs/files/`（Word 复习讲义入库，可进 Git）、`docs/data/files.js` 与网站「复习讲义」页；补充讲义入库流程

@@ -7,6 +7,7 @@
 
   const ENTRIES = Array.isArray(window.DB_ENTRIES) ? window.DB_ENTRIES : [];
   const BOOKS = Array.isArray(window.DB_BOOKS) ? window.DB_BOOKS : [];
+  const FILES = Array.isArray(window.DB_FILES) ? window.DB_FILES : [];
   const AI = window.DB_AI || { version: 0, updated: '', text: '' };
   const INTERVALS = [1, 3, 7, 15, 30];
   const STATUSES = ['未掌握', '复习中', '已掌握'];
@@ -470,6 +471,47 @@
     return html;
   }
 
+  /* ---------------- 复习讲义（Word 等文档） ---------------- */
+  function viewFiles(params) {
+    const g = params.get('group') || '';
+    const q = (params.get('q') || '').trim();
+    const groups = [];
+    const groupCount = {};
+    FILES.forEach((f) => {
+      if (!groups.includes(f.group)) groups.push(f.group);
+      groupCount[f.group] = (groupCount[f.group] || 0) + 1;
+    });
+    const list = FILES.filter((f) => (!g || f.group === g) &&
+      (!q || (String(f.title) + ' ' + String(f.group)).toLowerCase().includes(q.toLowerCase())));
+
+    let html = '<div class="page-head"><h1>复习讲义</h1><p class="page-sub">共 ' + FILES.length + ' 份 Word 讲义 · 点击标题打开 / 下载，用 Word 或 WPS 打开</p></div>';
+    html += '<div class="book-tip">📄 这里收集了我们之前整理好的 Word 复习讲义。点击标题会打开或下载对应的 .docx 文件；如果浏览器只是下载了它，点一下浏览器底部下载栏里的文件名，就会用 Word / WPS 打开。</div>';
+
+    html += '<form class="book-tools" data-route-form="q">' +
+      '<input type="search" name="q" value="' + esc(q) + '" placeholder="搜索讲义标题…" />' +
+      '<button class="btn btn-primary" type="submit">搜索</button></form>';
+
+    let chips = '<a class="chip-btn' + (!g ? ' active' : '') + '" href="' + hashWith('/files', { group: '', q: q }) + '">全部 <em>' + FILES.length + '</em></a>';
+    groups.forEach((gr) => {
+      chips += '<a class="chip-btn' + (g === gr ? ' active' : '') + '" href="' + hashWith('/files', { group: gr, q: q }) + '">' + esc(gr) + ' <em>' + groupCount[gr] + '</em></a>';
+    });
+    html += '<div class="group-chips">' + chips + '</div>';
+
+    if (!list.length) {
+      html += '<div class="empty">没有找到匹配的讲义。</div>';
+    } else {
+      html += '<div class="book-list">' + list.map((f) => {
+        const size = f.sizeKB >= 1024 ? (f.sizeKB / 1024).toFixed(1) + ' MB' : f.sizeKB + ' KB';
+        return '<a class="book-item" href="' + encodeBookPath(f.file) + '" target="_blank" rel="noopener">' +
+          '<span class="book-ico">📄</span>' +
+          '<span class="book-main"><span class="book-title">' + esc(f.title) + '</span>' +
+          '<span class="book-meta">' + esc(f.group) + ' · ' + esc(String(f.ext || 'docx').toUpperCase()) + ' · ' + size + ' · 更新 ' + esc(f.updated || '') + '</span></span>' +
+          '<span class="book-open">打开 ↗</span></a>';
+      }).join('') + '</div>';
+    }
+    return html;
+  }
+
   /* ---------------- 复习计划 ---------------- */
   function dueDateOf(e) {
     const rev = state.reviews[e.id];
@@ -577,6 +619,7 @@
     if (path === '/weak') return '薄弱点';
     if (path === '/map') return '知识导图';
     if (path === '/books') return '电子书库';
+    if (path === '/files') return '复习讲义';
     if (path === '/review') return '复习计划';
     if (path === '/ai') return 'AI 规则';
     return '未找到';
@@ -643,11 +686,21 @@
     else if (path === '/weak') html = viewWeak();
     else if (path === '/map') html = viewMap();
     else if (path === '/books') html = viewBooks(route.params);
+    else if (path === '/files') html = viewFiles(route.params);
     else if (path === '/review') html = viewReview();
     else if (path === '/ai') html = viewAi();
     else html = notFound(path);
 
     viewEl.innerHTML = html;
+
+    // 正文里指向 Word 讲义的链接，一律新标签打开 / 下载，不把当前页面顶走
+    $$('#view .prose a').forEach((a) => {
+      const href = a.getAttribute('href') || '';
+      if (/\.(docx|doc|pptx|xlsx)(\?|#|$)/i.test(href) || href.startsWith('files/')) {
+        a.target = '_blank';
+        a.rel = 'noopener';
+      }
+    });
 
     const activeKey = path.startsWith('/entry/') ? '/entries' : path;
     $$('.nav a[data-nav]').forEach((a) => {
