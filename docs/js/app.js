@@ -9,7 +9,7 @@
   const BOOKS = Array.isArray(window.DB_BOOKS) ? window.DB_BOOKS : [];
   const FILES = Array.isArray(window.DB_FILES) ? window.DB_FILES : [];
   const AI = window.DB_AI || { version: 0, updated: '', text: '' };
-  const INTERVALS = [1, 3, 7, 15, 30];
+  const INTERVALS = [1, 2, 4, 7, 15, 30];
   const STATUSES = ['未掌握', '复习中', '已掌握'];
   const TYPES = ['题目', '知识卡', '笔记', '实验记录', '项目'];
 
@@ -152,9 +152,55 @@
     });
   }
 
-  function weakStats() {
+  const SUBJECT_META = {
+    '高等数学': { title: '考研数学', subtitle: '高等数学', category: '考研数学', stamp: '数', desc: '极限 · 微分 · 积分 · 级数' },
+    '高频电子线路': { title: '高频电子线路', subtitle: '高频', category: '专业课', stamp: '频', desc: '选频网络 · 功放 · 调制解调' },
+    '自动控制原理': { title: '自动控制原理', subtitle: '自控', category: '专业课', stamp: '控', desc: '时域 · 根轨迹 · 频域 · 校正' },
+    '模拟电子技术': { title: '模拟电子技术', subtitle: '模电', category: '专业课', stamp: '模', desc: '二极管 · 三极管 · 放大电路' },
+    '数字电子技术': { title: '数字电子技术', subtitle: '数电', category: '专业课', stamp: '数', desc: '逻辑门 · 组合逻辑 · 时序逻辑' },
+    '微机原理与接口技术': { title: '微机原理与接口技术', subtitle: '微机原理', category: '专业课', stamp: '微', desc: '8086 · 汇编 · 存储器 · 接口' }
+  };
+
+  function subjectOf(e) { return String((e && (e.subject || e.domain)) || '未分类'); }
+
+  function subjectMeta(subject, domain) {
+    if (SUBJECT_META[subject]) return SUBJECT_META[subject];
+    const name = String(subject || '未分类');
+    return {
+      title: name,
+      subtitle: domain && domain !== name ? domain : '',
+      category: domain || '学习领域',
+      stamp: name.slice(0, 1),
+      desc: '这一科目的题目、知识卡与笔记'
+    };
+  }
+
+  function subjectGroups() {
     const map = new Map();
     ENTRIES.forEach((e) => {
+      const key = subjectOf(e);
+      if (!map.has(key)) map.set(key, { subject: key, domain: '', entries: [], latest: '' });
+      const g = map.get(key);
+      g.entries.push(e);
+      if (!g.domain && e.domain) g.domain = e.domain;
+      if (String(e.date || '') > g.latest) g.latest = String(e.date || '');
+    });
+    const known = Object.keys(SUBJECT_META);
+    const catRank = (c) => (c === '考研数学' ? 0 : (c === '专业课' ? 1 : 2));
+    const groups = Array.from(map.values()).map((g) => Object.assign({}, g, { meta: subjectMeta(g.subject, g.domain) }));
+    groups.sort((a, b) => {
+      const ca = catRank(a.meta.category), cb = catRank(b.meta.category);
+      if (ca !== cb) return ca - cb;
+      const ia = known.indexOf(a.subject), ib = known.indexOf(b.subject);
+      if (ia !== ib) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+      return String(b.latest).localeCompare(String(a.latest)) || a.subject.localeCompare(b.subject, 'zh');
+    });
+    return groups;
+  }
+
+  function weakStats(list) {
+    const map = new Map();
+    (list || ENTRIES).forEach((e) => {
       (e.weaknesses || []).forEach((w) => {
         if (!map.has(w)) map.set(w, []);
         map.get(w).push(e.id);
@@ -165,8 +211,32 @@
       .sort((a, b) => b.count - a.count || a.text.localeCompare(b.text, 'zh'));
   }
 
-  function weakRow(w, i, max) {
-    return '<a class="weak-row" href="' + hashWith('/entries', { weak: w.text }) + '">' +
+  function weakGroups() {
+    const bySubject = new Map();
+    ENTRIES.forEach((e) => {
+      const s = subjectOf(e);
+      if (!bySubject.has(s)) bySubject.set(s, []);
+      bySubject.get(s).push(e);
+    });
+    const groups = [];
+    bySubject.forEach((list, subject) => {
+      const stats = weakStats(list);
+      if (!stats.length) return;
+      const meta = subjectMeta(subject, list[0].domain || '');
+      groups.push({
+        subject: subject,
+        meta: meta,
+        stats: stats,
+        total: stats.reduce((sum, w) => sum + w.count, 0)
+      });
+    });
+    groups.sort((a, b) => b.total - a.total || a.meta.title.localeCompare(b.meta.title, 'zh'));
+    return groups;
+  }
+
+  function weakRow(w, i, max, subject) {
+    const params = subject ? { subject: subject, weak: w.text } : { weak: w.text };
+    return '<a class="weak-row" href="' + hashWith('/entries', params) + '">' +
       '<span class="weak-rank">' + (i + 1) + '</span>' +
       '<span class="weak-main"><span class="weak-text">' + esc(w.text) + '</span>' +
       '<span class="weak-bar"><i style="width:' + Math.max(6, Math.round(w.count / max * 100)) + '%"></i></span></span>' +
@@ -192,66 +262,104 @@
   }
 
   /* ---------------- 首页 ---------------- */
+  function subjectCard(g, i) {
+    const meta = g.meta;
+    return '<a class="subject-card card pal-' + ((i % 6) + 1) + '" href="' + hashWith('/entries', { subject: g.subject }) + '">' +
+      '<span class="subject-top"><span class="subject-stamp">' + esc(meta.stamp) + '</span>' +
+      '<span class="subject-cat">' + esc(meta.category) + '</span></span>' +
+      '<span class="subject-title">' + esc(meta.title) + '</span>' +
+      (meta.subtitle ? '<span class="subject-sub">' + esc(meta.subtitle) + '</span>' : '') +
+      '<span class="subject-desc">' + esc(meta.desc || '点击查看这一科目的全部内容') + '</span>' +
+      '<span class="subject-foot"><span>' + (g.latest ? '最近更新 ' + esc(g.latest) : '等待第一条记录') + '</span>' +
+      '<span class="subject-go">进入 →</span></span></a>';
+  }
+
   function viewHome() {
     const today = todayStr();
-    const typed = (t) => ENTRIES.filter((e) => e.type === t).length;
-    const domainMap = {};
-    ENTRIES.forEach((e) => {
-      const d = e.domain || '未分类';
-      domainMap[d] = (domainMap[d] || 0) + 1;
-    });
-    const domains = Object.keys(domainMap).sort((a, b) => domainMap[b] - domainMap[a]);
-    const maxD = Math.max(1, ...domains.map((d) => domainMap[d]));
-    const weaks = weakStats();
-    const due = ENTRIES.filter((e) => dueDateOf(e) <= today).length;
+    const groups = subjectGroups();
+    const wGroups = weakGroups();
+    const reviewRows = ENTRIES.map((e) => ({ e: e, info: reviewRoundInfo(e) }));
+    const dueRows = reviewRows.filter((r) => r.info.next <= today)
+      .sort((a, b) => a.info.next.localeCompare(b.info.next) || String(a.e.title).localeCompare(String(b.e.title), 'zh'));
     const recent = ENTRIES.slice()
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.id).localeCompare(String(a.id)))
       .slice(0, 5);
+    const now = new Date();
+    const dateText = now.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+    const hour = now.getHours();
+    const greet = hour < 6 ? '夜深了，学完这一页就休息吧' : (hour < 12 ? '早上好，今天也来学一点' : (hour < 18 ? '下午好，继续慢慢积累' : '晚上好，来给今天收个尾'));
+    const activeRounds = dueRows.map((r) => r.info.round);
 
     let html = '';
-    html += '<section class="hero"><div><h1>我的知识库</h1>' +
-      '<p>题目 · 知识卡 · 笔记 · 实验记录 · 项目 —— 一处记录，多端查看，AI 一起维护</p></div>' +
-      '<div class="hero-actions"><a class="btn btn-ghost" href="#/entries">浏览条目</a>' +
-      '<a class="btn btn-ghost" href="#/review">今日复习' + (due ? '（' + due + '）' : '') + '</a></div></section>';
+    html += '<section class="hero-journal">' +
+      '<div class="hero-journal-main">' +
+        '<div class="hero-date">' + esc(dateText) + ' · 学习手帐</div>' +
+        '<h1>' + esc(greet) + '</h1>' +
+        '<p class="hero-lead">把高数、专业课和每一次实验都收进这本手帐里；按艾宾浩斯节奏回看，薄弱点一处一处补。</p>' +
+        '<div class="hero-actions">' +
+          '<a class="btn btn-primary" href="#/review">开始今日复习' + (dueRows.length ? '（' + dueRows.length + '）' : '') + '</a>' +
+          '<a class="btn btn-paper" href="#/entries">浏览全部条目</a>' +
+          '<a class="btn btn-paper" href="#/files">复习讲义</a>' +
+        '</div>' +
+      '</div>' +
+      '<div class="hero-journal-note"><span class="note-tape"></span><span class="note-kicker">今日待复习</span>' +
+        '<strong>' + dueRows.length + '</strong><span class="note-unit">项到期</span>' +
+        '<span class="note-sub">' + (dueRows.length ? '按遗忘曲线及时回看' : '今天已经清空啦') + '</span></div>' +
+    '</section>';
 
-    html += '<div class="stats">' +
-      '<a class="card stat" href="#/entries"><span class="num">' + ENTRIES.length + '</span><span class="lbl">条目总数</span><span class="sub">题目 ' + typed('题目') + ' · 知识卡 ' + typed('知识卡') + '</span></a>' +
-      '<a class="card stat" href="#/map"><span class="num">' + domains.length + '</span><span class="lbl">领域</span><span class="sub">科目 / 课程 / 项目</span></a>' +
-      '<a class="card stat" href="#/weak"><span class="num">' + weaks.length + '</span><span class="lbl">薄弱知识点</span><span class="sub">来自题目解析记录</span></a>' +
-      '<a class="card stat" href="#/review"><span class="num">' + due + '</span><span class="lbl">今日待复习</span><span class="sub">按 1 / 3 / 7 / 15 / 30 天</span></a>' +
-      '</div>';
-
-    html += '<section class="section"><div class="section-head"><h2>领域分布</h2><a class="more" href="#/map">看知识导图 →</a></div>';
-    if (!domains.length) {
+    html += '<section class="section"><div class="section-head"><div><h2>学习科目</h2>' +
+      '<p class="section-desc">按具体科目归档，点进去就是这一科的全部内容</p></div>' +
+      '<a class="more" href="#/entries">全部条目 →</a></div>';
+    if (!groups.length) {
       html += '<div class="empty">还没有条目。把题目或笔记发给我，或按 AI_PROTOCOL.md 在 content 下新建 .md 文件。</div>';
     } else {
-      html += '<div class="domain-grid">' + domains.map((d) =>
-        '<a class="domain-card card" href="' + hashWith('/entries', { domain: d }) + '">' +
-          '<span class="domain-name">' + esc(d) + '</span>' +
-          '<span class="domain-cnt">' + domainMap[d] + '</span>' +
-          '<span class="domain-bar"><i style="width:' + Math.round(domainMap[d] / maxD * 100) + '%"></i></span>' +
-        '</a>').join('') + '</div>';
+      html += '<div class="subject-grid">' + groups.map(subjectCard).join('') + '</div>';
     }
     html += '</section>';
 
-    html += '<section class="section"><div class="section-head"><h2>最近更新</h2><a class="more" href="#/entries">全部条目 →</a></div>';
+    html += '<section class="section"><div class="section-head"><div><h2>今日待复习</h2>' +
+      '<p class="section-desc">艾宾浩斯遗忘曲线：学完后第 1 / 2 / 4 / 7 / 15 / 30 天各回看一次</p></div>' +
+      '<a class="more" href="#/review">完整复习计划 →</a></div>' +
+      '<div class="review-board card">' + stageStrip(activeRounds) +
+      (dueRows.length
+        ? '<div class="review-list today-review-list">' + dueRows.map((r) => reviewRow(r, today)).join('') + '</div>'
+        : '<div class="empty-inline">今天没有到期条目，去学点新东西吧。</div>') +
+      '</div></section>';
+
+    html += '<section class="section"><div class="section-head"><div><h2>薄弱知识点</h2>' +
+      '<p class="section-desc">按科目分开看，哪一块不稳就补哪一块</p></div>' +
+      '<a class="more" href="#/weak">全部薄弱点 →</a></div>';
+    if (!wGroups.length) {
+      html += '<div class="empty">题目正文里写了「## 薄弱点」小节后，这里会自动按科目汇总。</div>';
+    } else {
+      html += '<div class="weak-groups">' + wGroups.map((g, gi) => {
+        const maxW = Math.max(...g.stats.map((w) => w.count));
+        return '<div class="weak-group card pal-' + ((gi % 6) + 1) + '">' +
+          '<div class="weak-group-head"><div class="weak-group-title">' +
+          '<span class="subject-stamp small">' + esc(g.meta.stamp) + '</span>' +
+          '<div><b>' + esc(g.meta.title) + '</b><span>' + esc(g.meta.subtitle || g.meta.category) + '</span></div></div>' +
+          '<a href="' + hashWith('/weak', { subject: g.subject }) + '">查看本科目 →</a></div>' +
+          '<div class="weak-list">' + g.stats.slice(0, 3).map((w, i) => weakRow(w, i, maxW, g.subject)).join('') + '</div>' +
+          (g.stats.length > 3 ? '<div class="weak-more">还有 ' + (g.stats.length - 3) + ' 条薄弱点，点上方查看全部</div>' : '') +
+          '</div>';
+      }).join('') + '</div>';
+    }
+    html += '</section>';
+
+    html += '<section class="section"><div class="section-head"><div><h2>最近更新</h2>' +
+      '<p class="section-desc">最新入库的题目、知识卡和课程框架</p></div>' +
+      '<a class="more" href="#/entries">全部条目 →</a></div>';
     if (!recent.length) html += '<div class="empty">暂无条目</div>';
     else {
-      html += '<div class="mini-list">' + recent.map((e) =>
-        '<a class="mini-row" href="#/entry/' + encodeURIComponent(e.id) + '">' +
+      html += '<div class="timeline">' + recent.map((e) => {
+        const meta = subjectMeta(subjectOf(e), e.domain);
+        return '<a class="timeline-row card" href="#/entry/' + encodeURIComponent(e.id) + '">' +
+          '<span class="timeline-date">' + esc(e.date || '') + '</span>' +
           '<span class="badge t-' + typeClass(e.type) + '">' + esc(e.type) + '</span>' +
-          '<span class="mini-title">' + esc(e.title) + '</span>' +
-          '<span class="mini-date">' + esc(e.date || '') + '</span>' +
-        '</a>').join('') + '</div>';
-    }
-    html += '</section>';
-
-    html += '<section class="section"><div class="section-head"><h2>薄弱知识点 Top 5</h2><a class="more" href="#/weak">薄弱点中心 →</a></div>';
-    if (!weaks.length) {
-      html += '<div class="empty">题目正文里写了「## 薄弱点」小节后，这里会自动汇总。</div>';
-    } else {
-      const maxW = Math.max(...weaks.map((w) => w.count));
-      html += '<div class="weak-list">' + weaks.slice(0, 5).map((w, i) => weakRow(w, i, maxW)).join('') + '</div>';
+          '<span class="timeline-title">' + esc(e.title) + '</span>' +
+          '<span class="timeline-sub">' + esc(meta.title) + '</span>' +
+          '<span class="timeline-arrow">→</span></a>';
+      }).join('') + '</div>';
     }
     html += '</section>';
     return html;
@@ -357,12 +465,31 @@
   }
 
   /* ---------------- 薄弱点中心 ---------------- */
-  function viewWeak() {
-    const stats = weakStats();
-    let html = '<div class="page-head"><h1>薄弱点中心</h1><p class="page-sub">汇总每道题「## 薄弱点」里写过的问题，按出现次数排序；点一条查看相关题目。</p></div>';
-    if (!stats.length) return html + '<div class="empty">还没有薄弱点记录。<br>题目正文写了「## 薄弱点」小节后会自动出现在这里。</div>';
-    const max = Math.max(...stats.map((w) => w.count));
-    html += '<div class="weak-list">' + stats.map((w, i) => weakRow(w, i, max)).join('') + '</div>';
+  function viewWeak(params) {
+    const selected = (params && params.get('subject')) || '';
+    const groups = weakGroups();
+    let html = '<div class="page-head"><h1>薄弱点中心</h1><p class="page-sub">按科目分类汇总每道题「## 薄弱点」里写过的问题；点一条查看相关题目。</p></div>';
+    if (!groups.length) return html + '<div class="empty">还没有薄弱点记录。<br>题目正文写了「## 薄弱点」小节后会自动出现在这里。</div>';
+
+    let chips = '<div class="group-chips"><a class="chip-btn' + (!selected ? ' active' : '') + '" href="#/weak">全部</a>';
+    groups.forEach((g) => {
+      chips += '<a class="chip-btn' + (selected === g.subject ? ' active' : '') + '" href="' + hashWith('/weak', { subject: g.subject }) + '">' +
+        esc(g.meta.title) + ' <em>' + g.stats.length + '</em></a>';
+    });
+    chips += '</div>';
+    html += chips;
+
+    const list = selected ? groups.filter((g) => g.subject === selected) : groups;
+    if (!list.length) return html + '<div class="empty">这个科目还没有薄弱点记录。</div>';
+    html += '<div class="weak-groups">' + list.map((g, gi) => {
+      const maxW = Math.max(...g.stats.map((w) => w.count));
+      return '<section class="weak-group card pal-' + ((gi % 6) + 1) + '">' +
+        '<div class="weak-group-head"><div class="weak-group-title">' +
+        '<span class="subject-stamp small">' + esc(g.meta.stamp) + '</span>' +
+        '<div><b>' + esc(g.meta.title) + '</b><span>' + esc(g.meta.subtitle || g.meta.category) + ' · ' + esc(String(g.meta.category)) + '</span></div></div>' +
+        '<span class="weak-group-total">' + g.stats.length + ' 类薄弱点</span></div>' +
+        '<div class="weak-list">' + g.stats.map((w, i) => weakRow(w, i, maxW, g.subject)).join('') + '</div></section>';
+    }).join('') + '</div>';
     return html;
   }
 
@@ -406,19 +533,25 @@
   }
 
   function viewMap() {
-    const dm = {};
+    const sm = {};
     ENTRIES.forEach((e) => {
-      const d = e.domain || '未分类';
-      dm[d] = (dm[d] || 0) + 1;
+      const s = subjectOf(e);
+      sm[s] = (sm[s] || 0) + 1;
     });
-    const domainNodes = Object.keys(dm).map((d) => ({ label: d, count: dm[d], href: hashWith('/entries', { domain: d }) }));
+    const subjectOrder = Object.keys(SUBJECT_META);
+    const subjectNodes = Object.keys(sm)
+      .sort((a, b) => {
+        const ia = subjectOrder.indexOf(a), ib = subjectOrder.indexOf(b);
+        return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || a.localeCompare(b, 'zh');
+      })
+      .map((s) => ({ label: subjectMeta(s, '').title, count: sm[s], href: hashWith('/entries', { subject: s }) }));
     const chapterNodes = GAOSHU_CHAPTERS.map(([no, name]) => {
       const count = ENTRIES.filter((e) => String(e.chapter || '').includes(no) || String(e.chapter || '').includes(name)).length;
       return { label: no + ' ' + name, count: count, href: hashWith('/entries', { chapter: no }) };
     });
-    let html = '<div class="page-head"><h1>知识导图</h1><p class="page-sub">节点的颜色越深 = 条目越多；点节点可以查看对应的条目。</p></div>';
-    html += '<div class="map-wrap"><h2>领域地图</h2><p class="map-tip">考研四科、大学课程、实验与项目、通用笔记……随内容增加自动长出来。</p>' +
-      svgMap('我的知识库（' + ENTRIES.length + '）', domainNodes) + '</div>';
+    let html = '<div class="page-head"><h1>知识导图</h1><p class="page-sub">节点的颜色越深 = 内容越多；点节点可以查看对应的条目。</p></div>';
+    html += '<div class="map-wrap"><h2>学习科目地图</h2><p class="map-tip">按具体科目展开（考研数学、各门专业课，以后新增的实验项目也会自动长出来）。</p>' +
+      svgMap('我的知识库', subjectNodes) + '</div>';
     html += '<div class="map-wrap"><h2>高等数学 · 章节地图</h2><p class="map-tip">按课件章节：函数极限连续 → 一元微分 → 一元积分 → 常微分方程 → 多元微分 → 二重积分 → 无穷级数 → 空间解析几何 → 多元积分。</p>' +
       svgMap('高等数学', chapterNodes) + '</div>';
     html += '<p class="ai-hint">线代 / 概率 / 各门专业课的导图，等对应条目多起来后再补。</p>';
@@ -520,42 +653,73 @@
     return html;
   }
 
-  /* ---------------- 复习计划 ---------------- */
+  /* ---------------- 复习计划（艾宾浩斯遗忘曲线） ---------------- */
   function dueDateOf(e) {
     const rev = state.reviews[e.id];
     if (rev && rev.next) return rev.next;
-    return addDays(e.date || todayStr(), 1);
+    return addDays(e.date || todayStr(), INTERVALS[0]);
+  }
+
+  function reviewRoundInfo(e) {
+    const rev = state.reviews[e.id];
+    const step = rev && Number.isFinite(Number(rev.step))
+      ? Math.max(0, Math.min(Number(rev.step), INTERVALS.length - 1))
+      : 0;
+    return {
+      rev: rev,
+      step: step,
+      round: Math.min(step + 1, INTERVALS.length),
+      interval: INTERVALS[step],
+      next: dueDateOf(e)
+    };
+  }
+
+  function stageStrip(activeRounds) {
+    const active = Array.isArray(activeRounds) ? activeRounds : [activeRounds];
+    return '<div class="stage-strip">' + INTERVALS.map((d, i) => {
+      const on = active.includes(i + 1);
+      return '<span class="stage-step' + (on ? ' active' : '') + '">' +
+        '<b>第 ' + (i + 1) + ' 轮</b><em>' + d + ' 天</em></span>';
+    }).join('') + '</div>';
   }
 
   function recordReview(id) {
     const today = todayStr();
     const cur = state.reviews[id] || { step: 0 };
-    const nextStep = Math.min((cur.step || 0) + 1, INTERVALS.length - 1);
+    const curStep = Number.isFinite(Number(cur.step))
+      ? Math.max(0, Math.min(Number(cur.step), INTERVALS.length - 1))
+      : 0;
+    const nextStep = Math.min(curStep + 1, INTERVALS.length - 1);
     const next = addDays(today, INTERVALS[nextStep]);
     state.reviews[id] = { step: nextStep, last: today, next: next };
     saveState();
-    return '已记录复习，下次回看：' + next;
+    const roundNo = Math.min(nextStep + 1, INTERVALS.length);
+    return '已记录，下次回看：' + next + '（' + INTERVALS[nextStep] + ' 天后 · 第 ' + roundNo + ' 轮）';
   }
 
   function reviewRow(r, today) {
     const e = r.e;
-    const d = diffDays(today, r.next);
-    const when = d <= 0 ? '今天到期' : (d === 1 ? '明天' : d + ' 天后（' + r.next + '）');
+    const info = r.info || reviewRoundInfo(e);
+    const d = diffDays(today, info.next);
+    const when = d < 0 ? '已逾期 ' + (-d) + ' 天' : (d === 0 ? '今天到期' : (d === 1 ? '明天' : d + ' 天后（' + info.next + '）'));
+    const subject = subjectMeta(subjectOf(e), e.domain).title;
     return '<div class="review-row">' +
       '<span class="badge t-' + typeClass(e.type) + '">' + esc(e.type) + '</span>' +
       '<span class="r-main"><a class="r-title" href="#/entry/' + encodeURIComponent(e.id) + '">' + esc(e.title) + '</a>' +
-      '<span class="r-meta">' + esc(e.domain + (e.subject ? ' · ' + e.subject : '')) + ' · ' + when +
-      (r.rev ? ' · 已复习 ' + r.rev.step + ' 次' : '') + '</span></span>' +
-      '<button type="button" class="btn btn-sm btn-primary" data-review-done="' + esc(e.id) + '">已复习</button></div>';
+      '<span class="r-meta">' + esc(subject) + ' · ' + when + ' · 第 ' + info.round + ' 轮（间隔 ' + info.interval + ' 天）' +
+      (info.rev ? ' · 已复习 ' + info.step + ' 轮' : ' · 尚未复习') + '</span></span>' +
+      '<button type="button" class="btn btn-sm btn-primary" data-review-done="' + esc(e.id) + '">✓ 已复习</button></div>';
   }
 
   function viewReview() {
     const today = todayStr();
-    const rows = ENTRIES.map((e) => ({ e: e, next: dueDateOf(e), rev: state.reviews[e.id] }));
-    const due = rows.filter((r) => r.next <= today).sort((a, b) => a.next.localeCompare(b.next));
-    const upcoming = rows.filter((r) => r.next > today).sort((a, b) => a.next.localeCompare(b.next));
+    const rows = ENTRIES.map((e) => ({ e: e, info: reviewRoundInfo(e) }));
+    const due = rows.filter((r) => r.info.next <= today).sort((a, b) => a.info.next.localeCompare(b.info.next));
+    const upcoming = rows.filter((r) => r.info.next > today).sort((a, b) => a.info.next.localeCompare(b.info.next));
+    const activeRounds = due.map((r) => r.info.round);
 
-    let html = '<div class="page-head"><h1>复习计划</h1><p class="page-sub">按 1 / 3 / 7 / 15 / 30 天的间隔回看：新条目从录入次日开始；点「已复习」后自动排下一次。</p></div>';
+    let html = '<div class="page-head"><h1>复习计划</h1><p class="page-sub">按艾宾浩斯遗忘曲线安排：学完后第 1、2、4、7、15、30 天各回看一次；点「已复习」会自动排下一轮。</p></div>';
+    html += '<div class="review-board card">' + stageStrip(activeRounds) + '</div>';
     html += '<section class="section"><div class="section-head"><h2>今天该回看（' + due.length + '）</h2></div>';
     html += due.length
       ? '<div class="review-list">' + due.map((r) => reviewRow(r, today)).join('') + '</div>'
