@@ -520,35 +520,117 @@
     return { branches: branches.length, items: items };
   }
 
-  function extSectionHtml() {
-    if (!RESOURCES.length) return '';
-    const allOpen = RESOURCES.length > 0 && RESOURCES.every((t) => !!ui.ext[t.id]);
-    let html = '<section class="section"><div class="section-head ext-head"><div><h2>拓展资料</h2>' +
-      '<p class="section-desc">初三数学 · 高中物理必修三 · 按资料类型做二级目录，点开逐级查看</p></div>' +
-      '<button type="button" class="collapse-all-btn" data-all-ext="1">' + (allOpen ? '全部收起' : '全部展开') + '</button></div><div class="ext-list">';
+  /* ---------------- 首页三合一折叠：主科目 + 更多科目与方向 + 拓展资料 ---------------- */
+  function subjectBranchesHtml(g) {
+    let h = '<div class="ext-branches"><div class="subj-fold-top">' +
+      '<a class="subj-all-link" href="' + hashWith('/entries', { subject: g.subject }) + '">查看全部学习卡片 →</a>' +
+      '<span class="subj-type-links"><span class="subj-type-label">按类型：</span>' +
+      ['题目', '知识卡', '笔记'].map((tp) => '<a class="subj-type-chip" href="' + hashWith('/entries', { subject: g.subject, type: tp }) + '">' + tp + '</a>').join('') +
+      '</span></div>';
+
+    const chs = chaptersForSubject(g.subject)
+      .map((ch) => ({ ch: ch, n: g.entries.filter((e) => chapterMatches(e.chapter, ch)).length }))
+      .filter((x) => x.n > 0);
+
+    chs.slice(0, 10).forEach((x) => {
+      h += '<a class="ext-branch" href="' + hashWith('/entries', { subject: g.subject, chapter: x.ch }) + '">' +
+        '<span class="ext-branch-dot" aria-hidden="true">▸</span>' +
+        '<span class="ext-branch-main"><b>' + esc(x.ch) + '</b><small>' + esc(g.meta.title) + ' · 章节学习卡片</small></span>' +
+        '<span class="ext-branch-count">' + x.n + ' 张</span><span class="ext-branch-go">查看 →</span></a>';
+    });
+    if (chs.length > 10) {
+      const rest = chs.length - 10;
+      h += '<a class="ext-branch subj-more-branch" href="' + hashWith('/entries', { subject: g.subject }) + '">' +
+        '<span class="ext-branch-dot" aria-hidden="true">⋯</span>' +
+        '<span class="ext-branch-main"><b>还有 ' + rest + ' 个章节，去列表页按章节筛选</b><small>列表页顶部「章节」下拉框可任选后续章节</small></span>' +
+        '<span class="ext-branch-go">去筛选 →</span></a>';
+    }
+    if (chs.length <= 3) {
+      const recent = g.entries.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.id).localeCompare(String(a.id))).slice(0, 4);
+      if (recent.length) {
+        h += '<div class="subj-mini-cap">本科目最近学习卡片</div>';
+        recent.forEach((e) => {
+          h += '<a class="ext-branch subj-entry-branch" href="#/entry/' + encodeURIComponent(e.id) + '">' +
+            '<span class="ext-branch-dot" aria-hidden="true">✎</span>' +
+            '<span class="ext-branch-main"><b>' + esc(e.title) + '</b><small>' + esc(e.type || '') + (e.date ? ' · ' + esc(e.date) : '') + '</small></span>' +
+            '<span class="ext-branch-go">翻开 →</span></a>';
+        });
+      } else {
+        h += '<div class="empty-inline">这一科还没有可显示的分支，点上方「查看全部学习卡片」直接浏览。</div>';
+      }
+    }
+    h += '</div>';
+    return h;
+  }
+
+  function homeFoldTopicDefs(groups) {
+    const gs = Array.isArray(groups) ? groups : subjectGroups();
+    const mainGroups = gs.filter((g) => SUBJECT_ORDER.includes(g.subject))
+      .sort((a, b) => SUBJECT_ORDER.indexOf(a.subject) - SUBJECT_ORDER.indexOf(b.subject));
+    const extraGroups = gs.filter((g) => !SUBJECT_ORDER.includes(g.subject));
+    const list = [];
+    mainGroups.concat(extraGroups).forEach((g, i) => {
+      const key = 'subj:' + g.subject;
+      const chCount = chaptersForSubject(g.subject).filter((ch) => g.entries.some((e) => chapterMatches(e.chapter, ch))).length;
+      const sub = (g.meta.subtitle && g.meta.subtitle !== g.meta.title) ? (g.meta.subtitle + ' · ') : '';
+      list.push({
+        key: key, kind: 'subject', pal: subjectPalIndex(g.subject),
+        stamp: g.meta.stamp || String(g.meta.title || '科').slice(0, 1),
+        title: g.meta.title,
+        subtitle: sub + (g.meta.desc || g.meta.category || ''),
+        metaText: chCount > 0 ? (chCount + ' 个章节分支') : '整科浏览',
+        inner: subjectBranchesHtml(g),
+      });
+    });
     RESOURCES.forEach((t, ti) => {
-      const open = !!ui.ext[t.id];
+      const key = 'ext:' + t.id;
       const c = resourceCounts(t);
-      const pal = EXT_TOPIC_PAL[t.id] || ((ti % 6) + 1);
-      html += '<div class="ext-topic ext-group card pal-' + pal + (open ? ' is-open' : '') + '">' +
-        '<button type="button" class="ext-topic-head" data-toggle-ext="' + esc(t.id) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
-          '<span class="ext-stamp">' + esc(t.stamp || t.name.slice(0, 1)) + '</span>' +
-          '<span class="ext-main"><b>' + esc(t.name) + '</b><small>' + esc(t.subtitle || '') + '</small></span>' +
-          '<span class="ext-meta">' + c.branches + ' 个分支 · ' + c.items + ' 份资料</span>' +
+      list.push({
+        key: key, kind: 'ext', pal: EXT_TOPIC_PAL[t.id] || (((list.length) % 6) + 1),
+        stamp: t.stamp || t.name.slice(0, 1),
+        title: t.name, subtitle: t.subtitle || '',
+        metaText: c.branches + ' 个分支 · ' + c.items + ' 份资料',
+        inner: '<div class="ext-branches">' + (t.branches || []).map((b) => {
+          const n = (b.items || []).length;
+          return '<a class="ext-branch" href="' + hashWith('/resources', { topic: t.id, branch: b.id }) + '">' +
+            '<span class="ext-branch-dot" aria-hidden="true">▸</span>' +
+            '<span class="ext-branch-main"><b>' + esc(b.name) + '</b><small>' + esc(b.desc || '') + '</small></span>' +
+            '<span class="ext-branch-count">' + n + ' 份</span><span class="ext-branch-go">查看 →</span></a>';
+        }).join('') + '</div>',
+      });
+    });
+    return list;
+  }
+
+  function unifiedSubjectsExtHtml(groups) {
+    const defs = homeFoldTopicDefs(groups);
+    const allOpen = defs.length > 0 && defs.every((d) => !!ui.ext[d.key]);
+    let html = '<section class="section"><div class="section-head ext-head"><div><h2>科目与拓展资料</h2>' +
+      '<p class="section-desc">主科目、其他方向与拓展资料都在这一处，点开一行逐级查看；支持全部展开与收起</p></div>' +
+      '<button type="button" class="collapse-all-btn" data-all-ext="1" aria-pressed="' + (allOpen ? 'true' : 'false') + '">' + (allOpen ? '全部收起' : '全部展开') + '</button></div>';
+    if (!defs.length) {
+      return html + '<div class="empty">还没有学习卡片或拓展资料。把题目或笔记发给我，或按 AI_PROTOCOL.md 在 content 下新建 .md 文件。</div></section>';
+    }
+    html += '<div class="ext-list unified-fold-list" data-unified-fold-list="1">';
+    defs.forEach((d) => {
+      const open = !!ui.ext[d.key];
+      html += '<div class="ext-topic ext-group card pal-' + d.pal + (open ? ' is-open' : '') + '" data-fold-kind="' + d.kind + '">' +
+        '<button type="button" class="ext-topic-head" data-toggle-ext="' + esc(d.key) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+          '<span class="ext-stamp">' + esc(d.stamp) + '</span>' +
+          '<span class="ext-main"><b>' + esc(d.title) + '</b><small>' + esc(d.subtitle) + '</small></span>' +
+          '<span class="ext-meta">' + esc(d.metaText) + '</span>' +
           '<span class="collapse-pill' + (open ? ' is-open' : '') + '">' + (open ? '收起 −' : '展开 +') + '</span>' +
         '</button>' +
         '<div class="fold-wrap' + (open ? ' is-open' : '') + '"><div class="fold-inner"' + (open ? '' : ' inert') + '><div class="fold-pad ext-fold-pad">' +
-          '<div class="ext-branches">' + (t.branches || []).map((b) => {
-            const n = (b.items || []).length;
-            return '<a class="ext-branch" href="' + hashWith('/resources', { topic: t.id, branch: b.id }) + '">' +
-              '<span class="ext-branch-dot" aria-hidden="true">▸</span>' +
-              '<span class="ext-branch-main"><b>' + esc(b.name) + '</b><small>' + esc(b.desc || '') + '</small></span>' +
-              '<span class="ext-branch-count">' + n + ' 份</span><span class="ext-branch-go">查看 →</span></a>';
-          }).join('') + '</div>' +
+          d.inner +
         '</div></div></div></div>';
     });
     html += '</div></section>';
     return html;
+  }
+
+  function homeFoldKeysInDom() {
+    return $$('.unified-fold-list .ext-topic [data-toggle-ext]').map((el) => el.getAttribute('data-toggle-ext')).filter(Boolean);
   }
 
   function viewHome() {
@@ -593,26 +675,7 @@
     html += questHomeHtml();
     html += radarHomeCardHtml();
 
-    html += '<section class="section"><div class="section-head"><div><h2>学习科目</h2>' +
-      '<p class="section-desc">按具体科目归档，点进去就是这一科的全部内容</p></div>' +
-      '<a class="more" href="#/entries">全部学习卡片 →</a></div>';
-    if (!groups.length) {
-      html += '<div class="empty">还没有学习卡片。把题目或笔记发给我，或按 AI_PROTOCOL.md 在 content 下新建 .md 文件。</div>';
-    } else {
-      const mainGroups = groups.filter((g) => SUBJECT_ORDER.includes(g.subject));
-      const extraGroups = groups.filter((g) => !SUBJECT_ORDER.includes(g.subject));
-      html += '<div class="subject-grid">' + mainGroups.map((g, i) => subjectCard(g, i)).join('') + '</div>';
-      if (extraGroups.length) {
-        const moreOpen = !!ui.extMoreOpen;
-        html += '<div class="more-subjects-box" data-more-subjects><div class="more-subjects-head"><h3>更多科目与方向</h3><button type="button" class="collapse-all-btn" data-toggle-more-subjects="1">' + (moreOpen ? '收起' : '展开') + '</button></div>' +
-          '<div class="fold-wrap' + (moreOpen ? ' is-open' : '') + '"><div class="fold-inner"' + (moreOpen ? '' : ' inert') + '><div class="more-subject-grid">' +
-          extraGroups.map((g) => '<a class="more-subject-chip" href="' + hashWith('/entries', { subject: g.subject }) + '"><b>' + esc(g.meta.title) + '</b><small>' + esc(g.entries.length) + ' 张学习卡片 · 点进去看</small></a>').join('') +
-          '</div></div></div></div>';
-      }
-    }
-    html += '</section>';
-
-    html += extSectionHtml();
+    html += unifiedSubjectsExtHtml(groups);
 
     const homeRevRows = ui.homeRevOpen ? todayRows : todayRows.slice(0, 6);
     html += '<section class="section"><div class="section-head"><div><h2>今日待复习</h2>' +
@@ -2803,12 +2866,1830 @@
       '，看开头的 protocol_version 是否比你上次读到的版本新（没记过就当 0）；新了就完整重读并按新规则更新你记住的版本号，没变就不动；然后按里面的规范帮我。';
   }
 
+  /* ================================================================
+     本地 AI 桥接客户端 + 「AI 学习搭子」侧边对话面板 + 三 AI 工具与同步中心
+     说明：桥接只连本机 127.0.0.1；API Key 保存在仓库外本地配置，绝不写入 Git 仓库文件。
+     ================================================================ */
+  const AI_BRIDGE_ORIGIN = 'http://127.0.0.1:18765';
+  const AI_PAIR_KEY = 'kb_bridge_pair_v1';
+  const AI_CHATS_KEY = 'kb_ai_chats_v1';
+  const AI_SETTINGS_KEY = 'kb_ai_settings_v1';
+  const AI_DIRECT_KEY = 'kb_ai_key_v1';
+  const AI_MOUNTS_KEY = 'kb_ai_mounts_v1';
+  const AI_DEFAULT_BASE = 'https://ark.cn-beijing.volces.com/api/v3';
+
+  const aiBridge = {
+    status: 'unknown',   // unknown / checking / online / need_pair / offline
+    info: null,
+    assets: [],
+    lastSyncReport: null,
+    syncing: false,
+    message: '',
+    probesDone: false,
+  };
+
+  function aiBridgeOrigin() {
+    try {
+      const o = localStorage.getItem('kb_bridge_base_v1') || '';
+      // 仅允许指向本机 127.0.0.1 回环端口（方便自定义端口，同时杜绝配对码被发往外部域名）
+      if (/^http:\/\/127\.0\.0\.1:\d+$/.test(o)) return o.replace(/\/+$/, '');
+    } catch (e) { /* ignore */ }
+    return AI_BRIDGE_ORIGIN;
+  }
+
+  function aiBridgePair() {
+    try { return localStorage.getItem(AI_PAIR_KEY) || ''; } catch (e) { return ''; }
+  }
+  function aiBridgeSetPair(v) {
+    try { if (v) localStorage.setItem(AI_PAIR_KEY, String(v).trim()); } catch (e) { /* ignore */ }
+  }
+
+  async function aiBridgeFetch(path, opts) {
+    const o = opts || {};
+    const headers = {};
+    if (o.body !== undefined) headers['Content-Type'] = 'application/json';
+    const pair = aiBridgePair();
+    if (pair) headers['Authorization'] = 'Bearer ' + pair;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) { /* ignore */ } }, o.timeoutMs || 25000);
+    try {
+      const resp = await fetch(aiBridgeOrigin() + path, {
+        method: o.method || 'GET',
+        headers: headers,
+        body: o.body !== undefined ? JSON.stringify(o.body) : undefined,
+        signal: o.signal || ctrl.signal,
+      });
+      const text = await resp.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : {}; } catch (e) { data = { raw: text }; }
+      if (resp.status === 401) {
+        const err = new Error((data && data.error) || '配对码不正确，请核对后重试');
+        err.status = 401;
+        throw err;
+      }
+      if (!resp.ok) {
+        const err = new Error((data && data.error) ? (data.error + (data.hint ? ('（' + data.hint + '）') : '')) : ('请求失败（HTTP ' + resp.status + '）'));
+        err.status = resp.status;
+        err.data = data;
+        throw err;
+      }
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  let aiBridgeConnPromise = null;
+  let aiAssetsLoadPromise = null;
+  let aiLastConnectAttempt = 0;
+  let aiLastPairUsed = '';
+
+  function refreshAiPageDom() {
+    const root = $('#ai-page-extra-root');
+    if (root && parseHash().path === '/ai') {
+      root.innerHTML = aiPageExtraHtml();
+      bindAiPageStaticInputs();
+    }
+    if (aiDock.open) renderAiStatusBar();
+  }
+
+  function refreshAiLibraryOnly() {
+    const slot = $('#ai-lib-slot');
+    if (slot && aiBridge.status === 'online') {
+      slot.innerHTML = libSlotInnerHtml();
+      const h3 = $('#ai-page-extra-root .ai-lib-head h3');
+      if (h3) h3.textContent = '规则与技能纸片库（' + (aiBridge.assets || []).length + ' 张）';
+    }
+    if (aiDock.open) renderAiMountTags();
+  }
+
+  function loadAiAssetsAsync(force) {
+    if (aiBridge.status !== 'online') return Promise.resolve([]);
+    if (aiAssetsLoadPromise && !force) return aiAssetsLoadPromise;
+    const p = aiBridgeFetch('/api/ai-assets', { timeoutMs: 45000 })
+      .then((a) => { aiBridge.assets = (a && Array.isArray(a.items)) ? a.items : []; return aiBridge.assets; })
+      .catch(() => aiBridge.assets || []);
+    aiAssetsLoadPromise = p;
+    p.then(() => {
+      if (aiAssetsLoadPromise === p) aiAssetsLoadPromise = null;
+      if (parseHash().path === '/ai') refreshAiLibraryOnly();
+      else if (aiDock.open) renderAiMountTags();
+    });
+    return p;
+  }
+
+  async function aiBridgeConnect(newPair, opts) {
+    const o = opts || {};
+    const curPair = String(newPair || '').trim();
+    if (curPair) aiBridgeSetPair(curPair);
+    const effPair = aiBridgePair();
+    // 配对码变了（用户刚填了新码）则强制重新连接，不共享旧连接 Promise
+    const pairChanged = effPair !== aiLastPairUsed;
+    if (aiBridgeConnPromise && !pairChanged) return aiBridgeConnPromise;
+    aiLastPairUsed = effPair;
+    aiLastConnectAttempt = Date.now();
+
+    const prevStatus = aiBridge.status;
+    const task = (async () => {
+      aiBridge.status = 'checking';
+      if (!o.silent) refreshAiPageDom();
+      try {
+        const ping = await aiBridgeFetch('/api/ping', { timeoutMs: 4000 });
+        if (!ping || !ping.ok) throw new Error('ping failed');
+      } catch (e) {
+        aiBridge.status = 'offline';
+        aiBridge.info = null;
+        aiBridge.message = '未检测到本地小助手运行';
+        aiBridge.probesDone = true;
+        if (!o.silent) {
+          refreshAiPageDom();
+          if (o.notify) toast('本机小助手未启动：请先双击知识库文件夹里的「启动本地AI助手.bat」');
+        } else if (aiDock.open) {
+          renderAiStatusBar();
+        }
+        return aiBridge.status;
+      }
+      try {
+        const info = await aiBridgeFetch('/api/info', { timeoutMs: 6000 });
+        aiBridge.status = 'online';
+        aiBridge.info = info;
+        aiBridge.lastSyncReport = info && info.last_sync_report ? info.last_sync_report : aiBridge.lastSyncReport;
+        aiBridge.message = '已连接本机小助手';
+        aiBridge.probesDone = true;
+        if (parseHash().path === '/ai' && (prevStatus !== 'online' || !o.silent)) {
+          refreshAiPageDom();
+        } else if (aiDock.open) {
+          renderAiStatusBar();
+        }
+        // 资产列表后台异步拉取，绝不阻塞聊天发送与页面切换
+        loadAiAssetsAsync(true);
+      } catch (e) {
+        if (e && e.status === 401) {
+          aiBridge.status = 'need_pair';
+          aiBridge.message = '本地小助手已启动，请输入配对码完成配对';
+        } else {
+          aiBridge.status = 'error';
+          aiBridge.message = (e && e.message) || '连接本机小助手失败';
+        }
+        aiBridge.probesDone = true;
+        if (!o.silent) refreshAiPageDom();
+        else if (aiDock.open) renderAiStatusBar();
+        else if (parseHash().path === '/ai') refreshAiPageDom();
+      }
+      return aiBridge.status;
+    })();
+    aiBridgeConnPromise = task;
+    try {
+      return await task;
+    } finally {
+      if (aiBridgeConnPromise === task) aiBridgeConnPromise = null;
+    }
+  }
+
+  function absorbPairFromUrl() {
+    try {
+      const r = parseHash();
+      const p = r.params.get('pair');
+      if (p) {
+        aiBridgeSetPair(p);
+        // 立即从地址栏去掉配对码参数（不留浏览器历史），并自动跳到 AI 工具页
+        const cleanUrl = location.pathname + location.search + '#/ai';
+        try { history.replaceState(null, '', cleanUrl); } catch (e) { location.hash = '#/ai'; }
+        setTimeout(() => { aiBridgeConnect(null, { silent: false }).catch(() => {}); }, 120);
+        return true;
+      }
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  /* ---------------- AI 学习搭子：设置与对话存储 ---------------- */
+  const aiSettings = (() => {
+    const def = { mode: 'bridge', base_url: AI_DEFAULT_BASE, model: '', allowAnalysis: false };
+    try {
+      const o = JSON.parse(localStorage.getItem(AI_SETTINGS_KEY) || 'null');
+      return Object.assign(def, o && typeof o === 'object' ? o : {});
+    } catch (e) { return def; }
+  })();
+  function saveAiSettings() {
+    try { localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(aiSettings)); } catch (e) { /* ignore */ }
+  }
+
+  function aiDirectKeyGet() { try { return localStorage.getItem(AI_DIRECT_KEY) || ''; } catch (e) { return ''; } }
+  function aiDirectKeySet(v) { try { if (v) localStorage.setItem(AI_DIRECT_KEY, v); else localStorage.removeItem(AI_DIRECT_KEY); } catch (e) { /* ignore */ } }
+
+  function aiStoreLoad() {
+    try {
+      const o = JSON.parse(localStorage.getItem(AI_CHATS_KEY) || 'null');
+      if (o && Array.isArray(o.chats) && o.chats.length) return o;
+    } catch (e) { /* ignore */ }
+    return { activeId: '', chats: [] };
+  }
+  const aiStore = aiStoreLoad();
+  const aiDock = {
+    open: false,
+    ctxItems: [],       // 手动附加的上下文纸片 {id, kind, label, text}
+    mounts: [],         // 挂载的规则/技能 {rel, title, content}
+    autoCurrent: true,  // 自动感知当前详情页卡片
+    busy: false,
+    abortCtrl: null,
+    prevBodyOverflow: '',
+    streamTarget: null,
+  };
+  (function restoreMounts() {
+    try {
+      const m = JSON.parse(sessionStorage.getItem(AI_MOUNTS_KEY) || '[]');
+      if (Array.isArray(m)) aiDock.mounts = m.filter((x) => x && x.title && x.content).slice(0, 12);
+    } catch (e) { /* ignore */ }
+  })();
+  function saveMounts() {
+    try { sessionStorage.setItem(AI_MOUNTS_KEY, JSON.stringify(aiDock.mounts)); } catch (e) { /* ignore */ }
+  }
+
+  function aiActiveChat() {
+    let c = aiStore.chats.find((x) => x.id === aiStore.activeId);
+    if (!c) {
+      c = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '新对话', createdAt: Date.now(), messages: [] };
+      aiStore.chats.unshift(c);
+      aiStore.activeId = c.id;
+      saveAiChats();
+    }
+    return c;
+  }
+
+  function saveAiChats() {
+    try {
+      if (aiStore.chats.length > 30) aiStore.chats = aiStore.chats.slice(0, 30);
+      aiStore.chats.forEach((c) => { if (c.messages.length > 80) c.messages = c.messages.slice(-80); });
+      localStorage.setItem(AI_CHATS_KEY, JSON.stringify(aiStore));
+    } catch (e) { /* 配额满时仅保留内存，不影响使用 */ }
+  }
+
+  function newAiChat() {
+    const c = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '新对话', createdAt: Date.now(), messages: [] };
+    aiStore.chats.unshift(c);
+    aiStore.activeId = c.id;
+    saveAiChats();
+    renderAiChatSelect();
+    renderAiMsgs();
+  }
+
+  /* 外部模型上下文净化：绝不把本地姓名学号或内部占位发往外网 API */
+  function cleanForExternalAi(md) {
+    let s = String(md == null ? '' : md);
+    s = s.replace(/^[^\n]*\{\{LOCAL_PERSONAL_INFO\}\}[^\n]*(?:\r?\n|$)/gm, '').replace(/\{\{LOCAL_PERSONAL_INFO\}\}/g, '');
+    try {
+      if (typeof getEffectivePersonal === 'function') {
+        const p = getEffectivePersonal() || {};
+        [p.name, p.studentId].forEach((v) => {
+          const t = String(v || '').trim();
+          if (t.length >= 2) s = s.split(t).join('[已隐去个人信息]');
+        });
+      }
+    } catch (e) { /* ignore */ }
+    return s;
+  }
+
+  function currentEntryForAi() {
+    const p = parseHash().path;
+    if (!p.startsWith('/entry/')) return null;
+    const id = decodeURIComponent(p.slice(7));
+    return ENTRIES.find((x) => x.id === id) || null;
+  }
+
+  function entryContextSlice(e, allowAnalysis) {
+    if (!e) return { text: '', hidden: false };
+    const raw = cleanForExternalAi(e.body || '');
+    const mode = typeof entryQuizMode === 'function' ? entryQuizMode(e.id) : '';
+    const masked = (mode === 'masked') && !allowAnalysis;
+    if (masked) {
+      const parts = splitStemAndAnswer(raw);
+      let stem = parts.stem;
+      if (!stem) {
+        let cut = raw.indexOf('\n## 解析');
+        if (cut < 0) cut = raw.indexOf('## 解析');
+        if (cut < 0) { const m = raw.match(/\n##\s*(答案|参考答案|解答)/); if (m) cut = m.index; }
+        stem = cut >= 0 ? raw.slice(0, cut).trim() : raw.slice(0, 800);
+      }
+      if (!stem) stem = '（这张卡片正文直接以解析标题开头，为防剧透仅附带卡片标题与科目，不带正文）';
+      return {
+        text: '【卡片标题】' + e.title + '\n【科目】' + subjectOf(e) + '\n【注意】用户正在遮住解析自测，以下仅含题干（请勿剧透答案和解析，可用提问方式引导用户思考）：\n' + stem,
+        hidden: true,
+      };
+    }
+    return {
+      text: '【卡片标题】' + e.title + '\n【科目】' + subjectOf(e) + '【类型】' + (e.type || '') + '\n【正文内容】\n' + raw.slice(0, 14000),
+      hidden: false,
+    };
+  }
+
+  /* 汇总当前所有有效上下文纸片（供展示与发请求共用同一口径） */
+  function aiCollectContexts() {
+    const out = [];
+    if (aiDock.autoCurrent) {
+      const cur = currentEntryForAi();
+      if (cur) {
+        const sl = entryContextSlice(cur, aiSettings.allowAnalysis);
+        out.push({ id: 'auto:' + cur.id, kind: 'current', label: '当前卡片：' + cur.title, badge: sl.hidden ? '已遮住解析·仅题干' : '含完整正文', text: sl.text, auto: true, hidden: sl.hidden });
+      }
+    }
+    aiDock.ctxItems.forEach((c) => out.push(Object.assign({}, c, { auto: false })));
+    return out;
+  }
+
+  function aiBuildSystemAndMessages(userText) {
+    const sysBase = [
+      '你是用户网页里的「AI 学习搭子」，用温暖、清晰、直白的口吻帮用户学懂知识。',
+      '用户是电子信息专业（嵌入式方向）本科生，正在备考电子信息专硕（数一、英二）。',
+      '回答要求：',
+      '1. 先给结论/核心答案，再一步步展开推理，按真实思考顺序讲，不照标准答案倒推；',
+      '2. 英文术语和缩写第一次出现时用中文括号大白话解释；',
+      '3. 公式一律用 $...$ 表示行内公式、$$...$$ 表示独立公式（不要用反斜杠括号），方便网页 MathJax 渲染；',
+      '4. 遵守诚实原则：不确定就直说不确定，经验判断要标明，结尾简短区分「确定的」与「待进一步验证的」；',
+      '5. 若用户正处于「遮住解析自测」且附带的是仅题干内容，严禁直接给出最终答案或剧透解析，请用引导性问题帮助用户自己推出来。'
+    ].join('\n');
+    const msgs = [{ role: 'system', content: sysBase }];
+    aiDock.mounts.forEach((m) => {
+      msgs.push({ role: 'system', content: '【用户挂载的规则/技能：' + m.title + '】\n请在本次回答中遵循以下规则（与用户当前明确指令冲突时以用户当前指令为准）：\n' + String(m.content || '').slice(0, 30000) });
+    });
+    const ctxs = aiCollectContexts();
+    if (ctxs.length) {
+      msgs.push({ role: 'system', content: '【用户本次附带的网页学习上下文】\n' + ctxs.map((c, i) => ('--- 上下文 ' + (i + 1) + '（' + c.label + '）---\n' + c.text)).join('\n\n') });
+    }
+    const chat = aiActiveChat();
+    chat.messages.slice(-20).forEach((m) => {
+      if (m.role === 'user' || m.role === 'assistant') msgs.push({ role: m.role, content: String(m.content || '') });
+    });
+    if (userText !== undefined && userText !== null) msgs.push({ role: 'user', content: String(userText) });
+    return msgs;
+  }
+
+  function aiBuildCopyPrompt(inputText) {
+    const parts = [];
+    aiDock.mounts.forEach((m) => { parts.push('【参考规则/技能：' + m.title + '】\n' + String(m.content || '').slice(0, 20000)); });
+    const ctxs = aiCollectContexts();
+    ctxs.forEach((c) => parts.push('【学习上下文：' + c.label + '】\n' + c.text));
+    const txt = String(inputText || '').trim() || '请帮我讲解上面附带的学习内容，指出重点与易错点。';
+    parts.push('【我的问题】\n' + txt + '\n\n请先用大白话给出核心结论，再分步骤推导（公式用 $...$ / $$...$$ 格式）。如果不确定请直说，结尾区分确定的与待验证的内容。');
+    return parts.join('\n\n──────────\n\n');
+  }
+
+  /* ---------------- AI 学习搭子：抽屉 DOM 骨架与局部渲染 ---------------- */
+  function ensureAiDockDom() {
+    let root = $('#ai-dock-root');
+    if (root) return root;
+    root = document.createElement('div');
+    root.id = 'ai-dock-root';
+    root.className = 'ai-dock-root';
+    root.setAttribute('aria-hidden', 'true');
+    root.setAttribute('inert', '');
+    root.innerHTML =
+      '<div class="ai-dock-backdrop" data-ai-dock-act="close"></div>' +
+      '<aside class="ai-dock" role="dialog" aria-modal="true" aria-label="AI 学习搭子">' +
+        '<header class="ai-dock-head">' +
+          '<div class="ai-dock-title"><span class="ai-dock-stamp">AI</span><div><b>AI 学习搭子</b><small id="ai-dock-subtitle">会看当前卡片 · 遮解析不剧透</small></div></div>' +
+          '<div class="ai-dock-head-btns">' +
+            '<button type="button" class="ai-icon-btn" data-ai-dock-act="new-chat" title="新建对话" aria-label="新建对话">✚</button>' +
+            '<button type="button" class="ai-icon-btn" data-ai-dock-act="settings" title="接口设置" aria-label="接口设置">⚙</button>' +
+            '<button type="button" class="ai-icon-btn" data-ai-dock-act="close" title="收起面板" aria-label="收起 AI 面板">×</button>' +
+          '</div>' +
+        '</header>' +
+        '<div class="ai-dock-chatbar">' +
+          '<select id="ai-chat-select" class="ai-chat-select" aria-label="切换历史对话"></select>' +
+          '<button type="button" class="ai-mini-link" data-ai-dock-act="clear-cur-chat" title="清空当前对话记录">清空</button>' +
+        '</div>' +
+        '<div class="ai-dock-scroll" id="ai-dock-scroll">' +
+          '<section class="ai-ctx-box">' +
+            '<div class="ai-ctx-head"><span>本次上下文（发给 AI 时附带）</span>' +
+              '<button type="button" class="ai-mini-link" data-ai-dock-act="toggle-allow-analysis" id="ai-allow-ana-btn"></button>' +
+            '</div>' +
+            '<div id="ai-ctx-strip"></div>' +
+            '<div class="ai-ctx-tools">' +
+              '<button type="button" class="ai-chip-btn" data-ai-dock-act="add-due">+ 今日待复习清单</button>' +
+              '<input type="search" id="ai-ctx-search" class="ai-ctx-search" placeholder="搜卡片加进上下文…" autocomplete="off" />' +
+            '</div>' +
+            '<div id="ai-suggest-pop" class="ai-suggest-pop" hidden></div>' +
+          '</section>' +
+          '<div id="ai-msgs" class="ai-msgs"></div>' +
+        '</div>' +
+        '<footer class="ai-dock-foot">' +
+          '<div class="ai-mount-row">' +
+            '<button type="button" class="ai-chip-btn ai-mount-btn" data-ai-dock-act="mount">挂载规则 / 技能</button>' +
+            '<div id="ai-mount-tags" class="ai-mount-tags"></div>' +
+          '</div>' +
+          '<div class="ai-input-wrap">' +
+            '<textarea id="ai-input" class="ai-input" rows="3" placeholder="问点什么吧…（Enter 发送，Shift+Enter 换行）" aria-label="输入问题"></textarea>' +
+            '<div class="ai-send-btns">' +
+              '<button type="button" id="ai-stop-btn" class="btn ai-stop-btn" data-ai-dock-act="stop" hidden>停止</button>' +
+              '<button type="button" id="ai-send-btn" class="btn btn-primary ai-send-btn" data-ai-dock-act="send">发送</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="ai-copy-row">' +
+            '<button type="button" class="ai-mini-link strong" data-ai-dock-act="copy-prompt">复制本次提问（含上下文与规则）</button>' +
+            '<button type="button" class="ai-mini-link" data-ai-dock-act="view-payload">预览将发送内容</button>' +
+          '</div>' +
+          '<div id="ai-dock-status-line" class="ai-dock-status-line"></div>' +
+        '</footer>' +
+      '</aside>';
+    document.body.appendChild(root);
+
+    // 事件委托只绑在抽屉 root 上，不影响网站其他按钮
+    root.addEventListener('click', onAiDockClick);
+    root.addEventListener('input', onAiDockInput);
+    root.addEventListener('change', onAiDockChange);
+    root.addEventListener('keydown', (ev) => {
+      if (ev.target && ev.target.id === 'ai-input' && ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+        ev.preventDefault();
+        sendAiChat();
+      }
+      if (ev.key === 'Escape') closeAiDock();
+    });
+    const sel = $('#ai-chat-select', root);
+    if (sel) sel.addEventListener('change', () => {
+      if (aiDock.busy) { toast('正在生成回复，稍等片刻再切换对话'); renderAiChatSelect(); return; }
+      aiStore.activeId = sel.value;
+      saveAiChats();
+      renderAiMsgs();
+    });
+    return root;
+  }
+
+  function renderAiChatSelect() {
+    const sel = $('#ai-chat-select');
+    if (!sel) return;
+    aiActiveChat();
+    sel.innerHTML = aiStore.chats.map((c) => '<option value="' + esc(c.id) + '">' + esc((c.title || '新对话').slice(0, 22)) + '</option>').join('');
+    sel.value = aiStore.activeId;
+  }
+
+  function renderAiCtxStrip() {
+    const wrap = $('#ai-ctx-strip');
+    if (!wrap) return;
+    const ctxs = aiCollectContexts();
+    const anaBtn = $('#ai-allow-ana-btn');
+    const cur = currentEntryForAi();
+    const isMaskedNow = cur && entryQuizMode(cur.id) === 'masked';
+    if (anaBtn) {
+      anaBtn.textContent = aiSettings.allowAnalysis ? '允许附带解析：开' : (isMaskedNow ? '允许附带解析：关（防剧透）' : '遮解析时防剧透：开');
+      anaBtn.classList.toggle('is-warn', !!(isMaskedNow && !aiSettings.allowAnalysis));
+      anaBtn.title = '点击切换：在「遮住解析自测」时是否允许把解析也发给 AI';
+    }
+    let h = '';
+    if (aiSettings.allowAnalysis && isMaskedNow) {
+      h += '<div class="ai-ctx-warn-tip">已开启「允许附带解析」：遮解析模式下也会把解析发给 AI（点上方按钮可关回防剧透）。</div>';
+    }
+    if (!ctxs.length) {
+      h += '<div class="ai-ctx-empty">' + (aiDock.autoCurrent ? '当前不在某张学习卡片详情页。可点下方「+ 今日待复习清单」或搜卡片添加。' : '已关闭当前卡片自动感知。可点下方按钮添加。') + '</div>';
+    } else {
+      h += '<div class="ai-ctx-chips">' + ctxs.map((c) => (
+        '<div class="ai-ctx-chip' + (c.hidden ? ' is-masked' : '') + '">' +
+          '<div class="ai-ctx-chip-top"><b>' + esc(c.label.slice(0, 28)) + '</b><span class="ai-ctx-badge">' + esc(c.badge || '附带正文') + '</span>' +
+          '<button type="button" class="ai-chip-x" data-ai-remove-ctx="' + esc(c.id) + '" aria-label="移除该上下文">×</button></div>' +
+        '</div>'
+      )).join('') + '</div>';
+    }
+    wrap.innerHTML = h;
+  }
+
+  function renderAiMountTags() {
+    const box = $('#ai-mount-tags');
+    if (!box) return;
+    if (!aiDock.mounts.length) {
+      box.innerHTML = '<span class="ai-mount-hint">未挂载（用默认学习搭子风格）</span>';
+      return;
+    }
+    box.innerHTML = aiDock.mounts.map((m, i) =>
+      '<span class="ai-mount-tag">' + esc(m.title.slice(0, 14)) + '<button type="button" data-ai-unmount="' + i + '" aria-label="取消挂载">×</button></span>'
+    ).join('');
+  }
+
+  function renderAiStatusBar() {
+    const el = $('#ai-dock-status-line');
+    if (!el) return;
+    if (aiSettings.mode === 'direct') {
+      const hasKey = !!aiDirectKeyGet();
+      el.innerHTML = '<span class="ai-dot ' + (hasKey ? 'ok' : 'warn') + '"></span>纯浏览器直连模式 · ' + esc(aiSettings.model || '未填模型名') + (hasKey ? ' · Key 已填' : ' · 未填 Key') + ' <button type="button" class="ai-mini-link" data-ai-dock-act="settings">改设置</button>';
+    } else {
+      if (aiBridge.status === 'online') {
+        const m = (aiBridge.info && aiBridge.info.api_config && aiBridge.info.api_config.model) || aiSettings.model || '';
+        el.innerHTML = '<span class="ai-dot ok"></span>本机小助手桥接 · 已连接' + (m ? (' · ' + esc(m)) : '（待填模型接入点 ID）') + ' <button type="button" class="ai-mini-link" data-ai-dock-act="bridge-pair">配对/设置</button>';
+      } else if (aiBridge.status === 'need_pair') {
+        el.innerHTML = '<span class="ai-dot warn"></span>本机小助手在线，但需配对码 <button type="button" class="ai-mini-link" data-ai-dock-act="bridge-pair">输入配对码</button>';
+      } else {
+        el.innerHTML = '<span class="ai-dot off"></span>本机小助手未连接（发送时若未连会给出引导） <button type="button" class="ai-mini-link" data-ai-dock-act="bridge-pair">连接/设置</button>';
+      }
+    }
+  }
+
+  function renderAiMsgs() {
+    const box = $('#ai-msgs');
+    if (!box) return;
+    const chat = aiActiveChat();
+    if (!chat.messages.length) {
+      const cur = currentEntryForAi();
+      box.innerHTML = '<div class="ai-empty-hero">' +
+        '<div class="ai-empty-title">今天想弄懂哪一道题、哪个原理？</div>' +
+        '<p>我可以结合你带来的学习卡片讲题、出变式、梳理薄弱点。公式会自动排版；你遮住解析自测时，默认只带题干，绝不剧透答案。</p>' +
+        '<div class="ai-quick-prompts">' +
+          '<button type="button" class="ai-quick-btn" data-ai-quick="due">带我看今日待复习里容易错的点</button>' +
+          (cur ? '<button type="button" class="ai-quick-btn" data-ai-quick="quiz">围绕当前这张卡片考考我（别直接报答案）</button>' : '') +
+          '<button type="button" class="ai-quick-btn" data-ai-quick="pitan">帮我分析本科目的薄弱点怎么补</button>' +
+        '</div></div>';
+      return;
+    }
+    box.innerHTML = chat.messages.map((m) => {
+      if (m.role === 'user') {
+        return '<div class="ai-msg ai-msg-user"><div class="ai-bubble">' + esc(m.content).replace(/\n/g, '<br>') + '</div></div>';
+      }
+      return '<div class="ai-msg ai-msg-assistant"><div class="ai-bubble"><div class="ai-bubble-body">' + renderMarkdown(m.content || '') + '</div></div></div>';
+    }).join('');
+    typeset(box);
+    const sc = $('#ai-dock-scroll');
+    if (sc) sc.scrollTop = sc.scrollHeight;
+  }
+
+  function renderAiBusyButtons() {
+    const send = $('#ai-send-btn'), stop = $('#ai-stop-btn');
+    if (send) send.hidden = !!aiDock.busy;
+    if (stop) stop.hidden = !aiDock.busy;
+  }
+
+  function openAiDock() {
+    ensureAiDockDom();
+    const root = $('#ai-dock-root');
+    if (!root) return;
+    aiDock.open = true;
+    aiDock.prevBodyOverflow = document.body.style.overflow || '';
+    document.body.style.overflow = 'hidden';
+    root.classList.add('is-open');
+    root.setAttribute('aria-hidden', 'false');
+    root.removeAttribute('inert');
+    const btn = $('#ai-dock-btn');
+    if (btn) { btn.classList.add('is-active'); btn.setAttribute('aria-expanded', 'true'); }
+    renderAiChatSelect();
+    renderAiCtxStrip();
+    renderAiMountTags();
+    renderAiMsgs();
+    renderAiBusyButtons();
+    renderAiStatusBar();
+    if (aiBridge.status !== 'online' && (Date.now() - aiLastConnectAttempt > 4000)) {
+      aiBridgeConnect(null, { silent: true }).then(() => renderAiStatusBar());
+    }
+    setTimeout(() => { const ta = $('#ai-input'); if (ta) ta.focus(); }, 180);
+  }
+
+  function closeAiDock() {
+    const root = $('#ai-dock-root');
+    aiDock.open = false;
+    if (root) {
+      root.classList.remove('is-open');
+      root.setAttribute('aria-hidden', 'true');
+      root.setAttribute('inert', '');
+    }
+    document.body.style.overflow = aiDock.prevBodyOverflow || '';
+    const btn = $('#ai-dock-btn');
+    if (btn) { btn.classList.remove('is-active'); btn.setAttribute('aria-expanded', 'false'); }
+  }
+
+  function toggleAiDock() { if (aiDock.open) closeAiDock(); else openAiDock(); }
+
+  /* ---------------- AI 学习搭子：流式请求与弹窗交互 ---------------- */
+  async function aiConsumeSse(resp, onDelta) {
+    if (!resp.body || !resp.body.getReader) {
+      const txt = await resp.text();
+      let acc = '';
+      txt.split(/\r?\n/).forEach((ln) => {
+        const s = ln.trim();
+        if (!s.startsWith('data:')) return;
+        const p = s.slice(5).trim();
+        if (!p || p === '[DONE]') return;
+        try { const j = JSON.parse(p); const d = j.choices && j.choices[0] && j.choices[0].delta ? j.choices[0].delta.content : ''; if (d) { acc += d; onDelta(acc); } } catch (e) { /* ignore */ }
+      });
+      return acc;
+    }
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buf = '', acc = '';
+    const handleLine = (ln) => {
+      const s = String(ln || '').trim();
+      if (!s || s.indexOf('data:') !== 0) return;
+      const p = s.slice(5).trim();
+      if (!p || p === '[DONE]') return;
+      try {
+        const j = JSON.parse(p);
+        let d = '';
+        if (j.choices && j.choices[0]) {
+          if (j.choices[0].delta && typeof j.choices[0].delta.content === 'string') d = j.choices[0].delta.content;
+          else if (j.choices[0].message && typeof j.choices[0].message.content === 'string') d = j.choices[0].message.content;
+        }
+        if (d) { acc += d; onDelta(acc); }
+      } catch (e) { /* 忽略未闭合帧 */ }
+    };
+    while (true) {
+      const r = await reader.read();
+      if (r.done) break;
+      buf += decoder.decode(r.value, { stream: true });
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() || '';
+      lines.forEach(handleLine);
+    }
+    buf += decoder.decode();
+    if (buf.trim()) buf.split(/\r?\n/).forEach(handleLine);
+    return acc;
+  }
+
+  async function aiRunChatRequest(msgs, signal, onDelta) {
+    if (aiSettings.mode === 'direct') {
+      const key = aiDirectKeyGet();
+      if (!key) {
+        const e = new Error('还没有在「接口设置」里填写模型 API Key（调用大模型接口的密码钥匙）。填好后再点发送，或点下方「复制本次提问」去其他免费 AI 里问。');
+        e.code = 'NO_KEY';
+        throw e;
+      }
+      const bu = (aiSettings.base_url || AI_DEFAULT_BASE).replace(/\/+$/, '');
+      const url = bu.endsWith('/chat/completions') ? bu : (bu + '/chat/completions');
+      if (!aiSettings.model) {
+        const e = new Error('请在「接口设置」里填写模型名称或火山方舟接入点 ID（形如 ep-xxxxxxxx）。');
+        e.code = 'NO_MODEL';
+        throw e;
+      }
+      let resp;
+      try {
+        resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+          body: JSON.stringify({ model: aiSettings.model, messages: msgs, stream: true }),
+          signal: signal,
+        });
+      } catch (netErr) {
+        if (netErr && netErr.name === 'AbortError') throw netErr;
+        const e = new Error('浏览器直接连模型接口失败（通常是跨域 CORS 限制：浏览器安全策略拦截了网页直接访问外部接口）。最省事的解决办法：改用「本机小助手桥接」模式（双击 启动本地AI助手.bat，由本机程序转发，不受跨域限制）。');
+        e.code = 'CORS_OR_NET';
+        throw e;
+      }
+      if (!resp.ok) {
+        let detail = '';
+        try { const j = await resp.json(); detail = (j.error && j.error.message) || j.message || ''; } catch (e) { /* ignore */ }
+        const e = new Error('模型接口返回错误（HTTP ' + resp.status + '）' + (detail ? '：' + String(detail).slice(0, 260) : '') + (resp.status === 401 ? '（API Key 不正确，请检查是否复制完整）' : resp.status === 404 ? '（模型或接入点 ID 不对，请核对 ep- 开头的接入点 ID）' : ''));
+        e.code = 'UPSTREAM_' + resp.status;
+        throw e;
+      }
+      return await aiConsumeSse(resp, onDelta);
+    }
+
+    // 默认：本机小助手桥接模式
+    if (aiBridge.status !== 'online') {
+      await aiBridgeConnect(null, { silent: true });
+      renderAiStatusBar();
+    }
+    if (aiBridge.status !== 'online') {
+      const e = new Error(aiBridge.status === 'need_pair'
+        ? '本机小助手已经在运行，但网页还没输入配对码。点下方「配对 / 连接设置」填入配对码（双击启动批处理时黑色窗口里也会显示配对码）；或者点「复制本次提问」直接去豆包里问。'
+        : '还没检测到本机小助手（本地桥接）运行。最简单两种办法：① 双击知识库文件夹里的「启动本地AI助手.bat」（会自动打开网页并填好配对码），或在右上角齿轮里填 API Key 改用「纯浏览器直连」；② 不启动任何东西，直接点下方「复制本次提问」贴到豆包/TeleAgent 里问。');
+      e.code = 'BRIDGE_OFFLINE';
+      throw e;
+    }
+    const headers = { 'Content-Type': 'application/json' };
+    if (aiBridgePair()) headers['Authorization'] = 'Bearer ' + aiBridgePair();
+    const body = { messages: msgs, stream: true };
+    if (aiSettings.model) body.model = aiSettings.model;
+    if (aiSettings.base_url) body.base_url = aiSettings.base_url;
+    const resp = await fetch(aiBridgeOrigin() + '/api/chat', {
+      method: 'POST', headers: headers, body: JSON.stringify(body), signal: signal,
+    });
+    if (!resp.ok) {
+      let msg = '本地桥接请求失败（HTTP ' + resp.status + '）', code = 'BRIDGE_HTTP';
+      try {
+        const j = await resp.json();
+        if (j && j.error) { msg = j.error + (j.hint ? ('\n提示：' + j.hint) : ''); code = j.code || code; }
+      } catch (e) { /* ignore */ }
+      if (resp.status === 401) { aiBridge.status = 'need_pair'; renderAiStatusBar(); code = 'BAD_PAIR'; }
+      const e = new Error(msg);
+      e.code = code;
+      throw e;
+    }
+    return await aiConsumeSse(resp, onDelta);
+  }
+
+  function showAiInlineError(htmlContent, errObj) {
+    const box = $('#ai-msgs');
+    if (!box) return;
+    const div = document.createElement('div');
+    div.className = 'ai-inline-error';
+    div.innerHTML = '<b>这次没能直接发出对话，别担心，记录还在：</b><p>' + esc(errObj.message || String(errObj)) + '</p>' +
+      '<div class="ai-error-actions">' +
+        '<button type="button" class="ai-chip-btn" data-ai-dock-act="settings">接口设置</button>' +
+        '<button type="button" class="ai-chip-btn" data-ai-dock-act="bridge-pair">配对 / 连接设置</button>' +
+        '<button type="button" class="ai-chip-btn" data-ai-dock-act="copy-last">复制提问去别的 AI 问</button>' +
+      '</div>';
+    box.appendChild(div);
+    const sc = $('#ai-dock-scroll');
+    if (sc) sc.scrollTop = sc.scrollHeight;
+  }
+
+  async function sendAiChat(overrideText) {
+    if (aiDock.busy) return;
+    const ta = $('#ai-input');
+    const text = String(overrideText !== undefined ? overrideText : (ta ? ta.value : '')).trim();
+    const hasCtx = aiCollectContexts().length > 0;
+    if (!text && !hasCtx) { toast('先输入一个问题，或添加一张学习卡片到上下文吧'); return; }
+    const sendText = text || '请结合我附上的学习上下文，帮我梳理重点并检查薄弱点。';
+    const msgs = aiBuildSystemAndMessages(sendText);
+    const chat = aiActiveChat();
+    chat.messages.push({ role: 'user', content: sendText, ts: Date.now() });
+    if (!chat.title || chat.title === '新对话') chat.title = sendText.slice(0, 18);
+    chat.messages.push({ role: 'assistant', content: '', ts: Date.now() });
+    const assistantMsg = chat.messages[chat.messages.length - 1];
+    saveAiChats();
+
+    if (ta && overrideText === undefined) ta.value = '';
+    hideAiSuggest();
+    renderAiChatSelect();
+    renderAiMsgs();
+    const bodies = $$('.ai-msg-assistant .ai-bubble-body');
+    const bubbleBody = bodies[bodies.length - 1];
+    aiDock.streamTarget = bubbleBody;
+
+    aiDock.busy = true;
+    aiDock.abortCtrl = new AbortController();
+    renderAiBusyButtons();
+    renderAiStatusBar();
+
+    let latestText = '';
+    try {
+      latestText = await aiRunChatRequest(msgs, aiDock.abortCtrl.signal, (acc) => {
+        latestText = acc;
+        if (aiDock.streamTarget && document.contains(aiDock.streamTarget)) {
+          aiDock.streamTarget.innerHTML = renderMarkdown(acc) + '<span class="ai-cursor" aria-hidden="true"></span>';
+          const sc = $('#ai-dock-scroll');
+          if (sc && (sc.scrollHeight - sc.scrollTop - sc.clientHeight < 220)) sc.scrollTop = sc.scrollHeight;
+        }
+      });
+      if (!latestText) latestText = '（模型这次没有返回文字内容，可以换个问法再试一次）';
+      assistantMsg.content = latestText;
+      saveAiChats();
+      if (bubbleBody && document.contains(bubbleBody)) {
+        bubbleBody.innerHTML = renderMarkdown(latestText);
+        typeset(bubbleBody);
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        assistantMsg.content = (latestText || '（已取消生成）') + '\n\n*——已手动停止生成——*';
+        saveAiChats();
+        if (bubbleBody && document.contains(bubbleBody)) {
+          bubbleBody.innerHTML = renderMarkdown(assistantMsg.content);
+          typeset(bubbleBody);
+        }
+      } else {
+        // 失败的空回复不留在对话历史里污染后续上下文
+        const idx = chat.messages.indexOf(assistantMsg);
+        if (idx >= 0) chat.messages.splice(idx, 1);
+        saveAiChats();
+        if (bubbleBody && bubbleBody.closest('.ai-msg')) bubbleBody.closest('.ai-msg').remove();
+        renderAiStatusBar();
+        showAiInlineError('', err || new Error('未知错误'));
+      }
+    } finally {
+      aiDock.busy = false;
+      aiDock.abortCtrl = null;
+      aiDock.streamTarget = null;
+      renderAiBusyButtons();
+    }
+  }
+
+  function stopAiChat() {
+    if (aiDock.abortCtrl) { try { aiDock.abortCtrl.abort(); } catch (e) { /* ignore */ } }
+  }
+
+  /* ---------------- 挂载规则/技能弹窗 ---------------- */
+  const AI_BUILTIN_TEMPLATES = [
+    { rel: 'builtin:study-style', title: '诚实与大白话学习规则', desc: '内置：结论先行、术语大白话解释、结尾区分确定与待验证', content: '请严格做到：1. 先给核心结论再一步步推导；2. 所有英文术语用中文括号大白话解释；3. 不确定就直说，经验判断要标明；4. 每次回答结尾列出「哪些是确定的」「哪些有待进一步证实」。' },
+    { rel: 'builtin:embedded-tutor', title: '嵌入式一站讲透原理规则', desc: '内置：先硬件原理、寄存器与时序，再接口调用，配小例子', content: '讲解 FPGA/嵌入式/单片机知识时：用户懂 Verilog 和数电基础（寄存器、状态机、组合逻辑清楚），但工具链零基础。请一次只聚焦一个主题讲透底层硬件原理（时钟、寄存器、触发器、时序关系），给最小可理解代码例子，避免只教调接口不讲为什么；讲代码逐行解释每行对寄存器或信号的影响。' },
+  ];
+
+  function openAiMountModal() {
+    let filter = '';
+    const selected = {};
+    aiDock.mounts.forEach((m) => { selected[m.rel] = true; });
+    const builtinMap = {};
+    AI_BUILTIN_TEMPLATES.forEach((b) => { builtinMap[b.rel] = b; });
+
+    function itemsSource() {
+      const list = AI_BUILTIN_TEMPLATES.map((b) => ({ rel: b.rel, title: b.title, origin_label: '内置模板', desc: b.desc, kind: 'rule' }));
+      if (aiBridge.status === 'online' && aiBridge.assets.length) {
+        aiBridge.assets.forEach((a) => list.push({ rel: a.rel, title: a.title, origin_label: a.origin_label || '', desc: a.desc || '', kind: a.kind }));
+      }
+      return list.filter((x) => !filter || (x.title + ' ' + x.desc + ' ' + x.origin_label).toLowerCase().includes(filter.toLowerCase()));
+    }
+
+    function modalBodyHtml() {
+      const items = itemsSource();
+      const rows = items.map((it) => (
+        '<label class="ai-mount-item"><input type="checkbox" data-mount-rel="' + esc(it.rel) + '"' + (selected[it.rel] ? ' checked' : '') + ' />' +
+        '<span class="ai-mount-item-main"><b>' + esc(it.title) + '</b><small>' + esc(it.origin_label) + ' · ' + esc(String(it.desc || '').slice(0, 48)) + '</small></span>' +
+        '<span class="ai-mount-kind">' + (it.kind === 'skill' ? 'Skill' : '规则') + '</span></label>'
+      )).join('');
+      return '<p class="ai-modal-tip">勾选后，对应规则或技能正文会作为系统指令一起发给模型（这就是同步来的 .md 和 Skill 在网页 AI 里的用法）。</p>' +
+        '<input type="search" id="ai-mount-search" class="ai-modal-search" placeholder="搜索规则或技能名称…" value="' + esc(filter) + '" />' +
+        (aiBridge.status !== 'online' ? '<p class="ai-modal-tip soft">当前未连接本机小助手：可先用内置模板；连接后可挂载从豆包、TeleAgent 同步的全部规则与技能。</p>' : '') +
+        '<div id="ai-mount-list" class="ai-mount-list">' + (rows || '<div class="empty-inline">没有匹配的规则或技能</div>') + '</div>' +
+        '<div class="ai-modal-custom-row"><button type="button" class="ai-chip-btn" data-mount-custom="1">+ 粘贴一段自定义规则挂载</button></div>';
+    }
+
+    openModal({
+      title: '挂载规则 / 技能（Skill）',
+      html: '<div class="ai-mount-modal-wrap">' + modalBodyHtml() + '</div>',
+      confirmLabel: '确定挂载',
+      cancelLabel: '取消',
+      onAction: {
+        confirm: async () => {
+          // 先从弹窗勾选状态更新 selected（含搜索过滤后未显示但之前勾选的）
+          const toLoad = Object.keys(selected).filter((rel) => selected[rel] && !aiDock.mounts.some((m) => m.rel === rel));
+          const nextMounts = aiDock.mounts.filter((m) => !!selected[m.rel]);
+          let failed = 0;
+          for (const rel of toLoad) {
+            if (builtinMap[rel]) {
+              nextMounts.push({ rel: rel, title: builtinMap[rel].title, content: builtinMap[rel].content });
+              continue;
+            }
+            try {
+              const data = await aiBridgeFetch('/api/ai-asset-file?rel=' + encodeURIComponent(rel), { timeoutMs: 20000 });
+              const it = data && data.item;
+              if (it && it.content) {
+                const txt = it.kind === 'skill' ? ('请按以下技能「' + it.title + '」的说明协助我（若涉及专用命令行工具而当前环境没有，请忽略工具调用步骤并说明）：\n\n' + it.content) : it.content;
+                nextMounts.push({ rel: rel, title: it.title, content: String(txt).slice(0, 40000) });
+              } else failed++;
+            } catch (e) { failed++; }
+          }
+          aiDock.mounts = nextMounts.slice(0, 12);
+          saveMounts();
+          renderAiMountTags();
+          toast('已挂载 ' + aiDock.mounts.length + ' 项规则/技能' + (failed ? ('（' + failed + ' 项读取失败）') : ''));
+        },
+        _onOpen: (wrap) => {
+          const box = $('.ai-mount-modal-wrap', wrap);
+          const renderListOnly = () => {
+            const lm = $('#ai-mount-list', box);
+            if (!lm) return;
+            const items = itemsSource();
+            lm.innerHTML = items.map((it) => (
+              '<label class="ai-mount-item"><input type="checkbox" data-mount-rel="' + esc(it.rel) + '"' + (selected[it.rel] ? ' checked' : '') + ' />' +
+              '<span class="ai-mount-item-main"><b>' + esc(it.title) + '</b><small>' + esc(it.origin_label) + ' · ' + esc(String(it.desc || '').slice(0, 48)) + '</small></span>' +
+              '<span class="ai-mount-kind">' + (it.kind === 'skill' ? 'Skill' : '规则') + '</span></label>'
+            )).join('') || '<div class="empty-inline">没有匹配的规则或技能</div>';
+          };
+          box.addEventListener('input', (ev) => {
+            if (ev.target && ev.target.id === 'ai-mount-search') {
+              // 先同步当前可见 checkbox 状态到 selected
+              $$('[data-mount-rel]', box).forEach((cb) => { selected[cb.getAttribute('data-mount-rel')] = cb.checked; });
+              filter = ev.target.value;
+              renderListOnly();
+            }
+          });
+          box.addEventListener('change', (ev) => {
+            const cb = ev.target && ev.target.closest ? ev.target.closest('[data-mount-rel]') : null;
+            if (cb) selected[cb.getAttribute('data-mount-rel')] = cb.checked;
+          });
+          box.addEventListener('click', (ev) => {
+            const b = ev.target && ev.target.closest ? ev.target.closest('[data-mount-custom]') : null;
+            if (!b) return;
+            openAiCustomRuleModal();
+          });
+        },
+      },
+    });
+  }
+
+  function openAiCustomRuleModal() {
+    openModal({
+      title: '粘贴一段自定义规则',
+      html: '<p class="ai-modal-tip">给这段规则起个名字，再把规则文字贴进来，本次及之后的对话都会带上它（只存在你当前浏览器里）。</p>' +
+        '<input type="text" id="ai-custom-rule-title" class="ai-modal-search" placeholder="规则名称，例如：考研高数大题书写规范" />' +
+        '<textarea id="ai-custom-rule-body" class="ai-modal-textarea" rows="7" placeholder="在这里粘贴你的规则 Markdown……"></textarea>',
+      confirmLabel: '挂载它',
+      cancelLabel: '取消',
+      onAction: {
+        confirm: () => {
+          const t = ($('#ai-custom-rule-title') && $('#ai-custom-rule-title').value.trim()) || '自定义规则';
+          const b = ($('#ai-custom-rule-body') && $('#ai-custom-rule-body').value.trim()) || '';
+          if (!b) { toast('规则内容为空，未挂载'); return; }
+          aiDock.mounts.push({ rel: 'custom:' + Date.now(), title: t.slice(0, 30), content: b.slice(0, 40000) });
+          saveMounts();
+          renderAiMountTags();
+          toast('已挂载自定义规则：' + t);
+        },
+      },
+    });
+  }
+
+  function openAiBridgePairModal() {
+    const stText = aiBridge.status === 'online' ? '已连接本机小助手 ✓' : (aiBridge.status === 'need_pair' ? '小助手已启动，等待输入配对码' : '本机小助手当前未连接');
+    openModal({
+      title: '连接本机小助手（配对码设置）',
+      html: '<div class="ai-pair-modal">' +
+        '<p class="ai-modal-tip">当前状态：<b>' + esc(stText) + '</b></p>' +
+        '<ol class="ai-steps">' +
+          '<li>在电脑上双击知识库根目录里的 <b>启动本地AI助手.bat</b>（本文件只在你电脑上启动本地服务，不上网）。</li>' +
+          '<li>它会自动弹出浏览器并自动填好配对码；如果没有自动弹，复制窗口里显示的「本机配对码」粘贴到下面。</li>' +
+          '<li>配对码只保存在你本机浏览器 localStorage，不会写进任何仓库文件。</li>' +
+        '</ol>' +
+        '<input type="text" id="ai-pair-input" class="ai-modal-search" placeholder="粘贴配对码…" value="' + esc(aiBridgePair()) + '" />' +
+        '<div class="ai-pair-btns"><button type="button" class="ai-chip-btn" data-ai-modal-probe="1">重新检测本机小助手</button></div>' +
+      '</div>',
+      confirmLabel: '保存并连接',
+      cancelLabel: '关闭',
+      onAction: {
+        confirm: async () => {
+          const v = ($('#ai-pair-input') && $('#ai-pair-input').value.trim()) || '';
+          const st = await aiBridgeConnect(v, { silent: true });
+          renderAiStatusBar();
+          refreshAiPageDom();
+          toast(st === 'online' ? '配对成功！本地小助手已连接' : (st === 'need_pair' ? '小助手在线，但配对码不对，请核对窗口里显示的配对码' : '已保存配对码，但暂未连上本机小助手（确认 bat 窗口还在运行）'));
+        },
+        _onOpen: (wrap) => {
+          wrap.addEventListener('click', async (ev) => {
+            if (ev.target && ev.target.closest && ev.target.closest('[data-ai-modal-probe]')) {
+              const v = ($('#ai-pair-input') && $('#ai-pair-input').value.trim()) || '';
+              const st = await aiBridgeConnect(v, { silent: true });
+              renderAiStatusBar();
+              toast(st === 'online' ? '已连上本机小助手' : (st === 'need_pair' ? '小助手在线，请输入正确配对码' : '未检测到小助手进程，请确认已双击启动批处理'));
+            }
+          });
+        },
+      },
+    });
+  }
+
+  function openAiSettingsModal() {
+    openModal({
+      title: 'AI 接口设置（模型 API）',
+      html: '<div class="ai-settings-form">' +
+        '<label class="ai-set-label">连接方式</label>' +
+        '<div class="ai-mode-radios">' +
+          '<label><input type="radio" name="ai-mode" value="bridge"' + (aiSettings.mode !== 'direct' ? ' checked' : '') + ' /> 本机小助手桥接（推荐：Key 存本机文件，不受跨域限制）</label>' +
+          '<label><input type="radio" name="ai-mode" value="direct"' + (aiSettings.mode === 'direct' ? ' checked' : '') + ' /> 纯浏览器直连（不启动 bat，Key 只存本浏览器）</label>' +
+        '</div>' +
+        '<label class="ai-set-label">API Key（接口密钥）<span id="ai-key-note" class="ai-label-note"></span></label>' +
+        '<input type="password" id="ai-set-key" class="ai-modal-search" placeholder="sk-...（桥接模式留空则保留本机已存 Key）" autocomplete="off" />' +
+        '<label class="ai-set-label">Base URL（模型接口地址）</label>' +
+        '<input type="text" id="ai-set-base" class="ai-modal-search" value="' + esc(aiSettings.base_url || AI_DEFAULT_BASE) + '" placeholder="' + esc(AI_DEFAULT_BASE) + '" />' +
+        '<label class="ai-set-label">模型名称 / 接入点 ID（火山方舟填 ep- 开头的接入点 ID）</label>' +
+        '<input type="text" id="ai-set-model" class="ai-modal-search" value="' + esc(aiSettings.model || '') + '" placeholder="例如 ep-2026xxxx-xxxxx 或模型名" />' +
+        '<div class="ai-free-note">' +
+          '<b>免费额度与防扣费提醒（诚实说明）</b><br>' +
+          '火山方舟（豆包大模型官方平台）公开文档显示每个模型提供一定免费额度（公开页标注 50 万 tokens），并可开启「安心体验模式」——只消耗赠送免费额度，快用完时自动暂停，不会产生后付费账单。' +
+          '<b>具体赠送额度与活动规则以你火山引擎账号控制台实时显示为准</b>，我不打包票永久免费。<br>' +
+          '<a href="https://www.volcengine.com/docs/82379/1159200?lang=zh" target="_blank" rel="noopener">查看安心体验模式官方说明 →</a> · ' +
+          '<a href="https://console.volcengine.com/ark/region:cn-beijing/docs/activation-management" target="_blank" rel="noopener">前往开通模型服务 →</a><br>' +
+          '去哪拿接入点 ID：开通模型后进入火山方舟控制台「在线推理 → 推理接入点 → 创建推理接入点」，复制生成的 <b>ep-xxxxxxxx</b> 编号填到上面「模型名称 / 接入点 ID」栏。' +
+        '</div>' +
+      '</div>',
+      confirmLabel: '保存设置',
+      cancelLabel: '取消',
+      onAction: {
+        confirm: async () => {
+          const modeRadio = $('input[name="ai-mode"]:checked');
+          aiSettings.mode = modeRadio && modeRadio.value === 'direct' ? 'direct' : 'bridge';
+          aiSettings.base_url = ($('#ai-set-base') && $('#ai-set-base').value.trim()) || AI_DEFAULT_BASE;
+          aiSettings.model = ($('#ai-set-model') && $('#ai-set-model').value.trim()) || '';
+          const keyVal = ($('#ai-set-key') && $('#ai-set-key').value.trim()) || '';
+          if (aiSettings.mode === 'direct') {
+            if (keyVal) aiDirectKeySet(keyVal);
+            saveAiSettings();
+            renderAiStatusBar();
+            toast('已保存（直连模式 Key 仅存于本浏览器）');
+          } else {
+            saveAiSettings();
+            if (aiBridge.status === 'online') {
+              try {
+                const payload = { base_url: aiSettings.base_url, model: aiSettings.model };
+                if (keyVal) payload.api_key = keyVal;
+                await aiBridgeFetch('/api/config', { method: 'POST', body: payload, timeoutMs: 12000 });
+                toast('已把模型配置保存到本机桥接配置（不上传 GitHub）');
+              } catch (e) {
+                toast('模型参数已存浏览器，但写入桥接 Key 失败：' + (e.message || ''));
+              }
+            } else {
+              toast(keyVal ? '已保存浏览器设置。注意：桥接模式未连接本机小助手，Key 尚未写入本地配置（可切直连或先启动 bat）' : '已保存设置');
+            }
+            renderAiStatusBar();
+          }
+        },
+        _onOpen: (wrap) => {
+          const syncKeyNote = () => {
+            const mr = $('input[name="ai-mode"]:checked', wrap);
+            const note = $('#ai-key-note', wrap);
+            if (!note) return;
+            if (mr && mr.value === 'bridge') {
+              const bk = aiBridge.info && aiBridge.info.api_config;
+              note.textContent = (aiBridge.status === 'online' && bk && bk.has_api_key) ? ('本机已存（' + bk.api_key_masked + '）') : '存到本机配置文件，不进网页仓库';
+            } else {
+              note.textContent = aiDirectKeyGet() ? '已在本浏览器存过 Key' : '只存当前浏览器 localStorage';
+            }
+          };
+          wrap.addEventListener('change', syncKeyNote);
+          syncKeyNote();
+        },
+      },
+    });
+  }
+
+  function hideAiSuggest() {
+    const pop = $('#ai-suggest-pop');
+    if (pop) { pop.hidden = true; pop.innerHTML = ''; }
+  }
+
+  function onAiDockInput(ev) {
+    const el = ev.target;
+    if (!el || el.id !== 'ai-ctx-search') return;
+    const q = el.value.trim().toLowerCase();
+    const pop = $('#ai-suggest-pop');
+    if (!pop) return;
+    if (!q) { hideAiSuggest(); return; }
+    const hits = ENTRIES.filter((e) => (String(e.title || '') + ' ' + String(e.chapter || '') + ' ' + subjectOf(e)).toLowerCase().includes(q)).slice(0, 6);
+    pop.hidden = false;
+    pop.innerHTML = hits.length ? hits.map((e) =>
+      '<button type="button" class="ai-suggest-item" data-ai-add-entry="' + esc(e.id) + '"><b>' + esc(e.title.slice(0, 30)) + '</b><small>' + esc(subjectOf(e)) + ' · ' + esc(e.type || '') + '</small></button>'
+    ).join('') : '<div class="ai-suggest-empty">没找到匹配的学习卡片</div>';
+  }
+
+  function onAiDockChange() { /* 预留 */ }
+
+  function addEntryToAiCtx(id) {
+    const e = ENTRIES.find((x) => x.id === id);
+    if (!e) return;
+    const sl = entryContextSlice(e, aiSettings.allowAnalysis);
+    const ctxId = 'entry:' + e.id;
+    if (!aiDock.ctxItems.some((c) => c.id === ctxId)) {
+      aiDock.ctxItems.push({ id: ctxId, kind: 'entry', label: '卡片：' + e.title, badge: sl.hidden ? '已遮住解析·仅题干' : '含完整正文', text: sl.text });
+    }
+    hideAiSuggest();
+    const s = $('#ai-ctx-search'); if (s) s.value = '';
+    renderAiCtxStrip();
+    toast('已加入上下文：' + e.title.slice(0, 16));
+  }
+
+  function addDueReviewToAiCtx() {
+    const today = todayStr();
+    const rows = ENTRIES.concat(typeof inboxReviewEntries === 'function' ? inboxReviewEntries() : [])
+      .map((e) => ({ e: e, info: reviewRoundInfo(e) }))
+      .filter((r) => r.info && (r.info.next <= today || (r.info.doneToday && r.info.wasDueToday)) && !r.info.doneToday)
+      .slice(0, 12);
+    const list = rows.length ? rows.map((r) => r.e) : ENTRIES.slice(0, 6);
+    if (!list.length) { toast('还没有可添加的学习卡片'); return; }
+    const text = list.map((e, i) => {
+      const body = cleanForExternalAi(e.body || '').slice(0, 900);
+      return (i + 1) + '. 《' + e.title + '》（' + subjectOf(e) + ' / ' + (e.chapter || '未分章') + ' / ' + (e.type || '') + '）\n摘要：' + (e.summary || body.slice(0, 160)) + '\n薄弱点：' + ((e.weaknesses || []).slice(0, 2).join('；') || '未标注');
+    }).join('\n\n');
+    const id = 'due:' + Date.now();
+    aiDock.ctxItems.push({ id: id, kind: 'review', label: '今日待复习清单（' + list.length + ' 张）', badge: '复习概览', text: '【今日待复习概览】\n' + text });
+    renderAiCtxStrip();
+    toast('已把 ' + list.length + ' 张待复习/重点学习卡片概览带入上下文');
+  }
+
+  function viewAiPayloadPreview() {
+    const msgs = aiBuildSystemAndMessages(($('#ai-input') && $('#ai-input').value.trim()) || '（这里会放入你输入的问题）');
+    openModal({
+      title: '预览：本次实际发给模型的内容结构',
+      html: '<p class="ai-modal-tip">下面就是点「发送」时真实发给模型的消息内容（姓名学号已自动隐去；遮解析自测时默认只含题干）。</p>' +
+        '<div class="ai-payload-list">' + msgs.map((m, i) => '<details class="ai-payload-item"' + (i === msgs.length - 1 ? ' open' : '') + '><summary><b>消息 ' + (i + 1) + ' · ' + esc(m.role) + '</b><span>' + m.content.length + ' 字</span></summary><div class="ai-payload-pre-wrap"><pre>' + esc(m.content) + '</pre></div></details>').join('') + '</div>',
+      cancelLabel: '关闭',
+      confirmLabel: '',
+      onAction: { _onOpen: (wrap) => { const m = $('.kb-modal', wrap); if (m) m.classList.add('ai-wide-modal'); } },
+    });
+  }
+
+  function onAiDockClick(ev) {
+    const t = ev.target;
+    if (!(t instanceof Element)) return;
+
+    const rmCtx = t.closest('[data-ai-remove-ctx]');
+    if (rmCtx) {
+      const id = rmCtx.getAttribute('data-ai-remove-ctx');
+      if (id.indexOf('auto:') === 0) aiDock.autoCurrent = false;
+      else aiDock.ctxItems = aiDock.ctxItems.filter((c) => c.id !== id);
+      renderAiCtxStrip();
+      return;
+    }
+    const unmount = t.closest('[data-ai-unmount]');
+    if (unmount) {
+      const idx = parseInt(unmount.getAttribute('data-ai-unmount'), 10);
+      if (!isNaN(idx)) { aiDock.mounts.splice(idx, 1); saveMounts(); renderAiMountTags(); }
+      return;
+    }
+    const addE = t.closest('[data-ai-add-entry]');
+    if (addE) { addEntryToAiCtx(addE.getAttribute('data-ai-add-entry')); return; }
+
+    const quick = t.closest('[data-ai-quick]');
+    if (quick) {
+      const kind = quick.getAttribute('data-ai-quick');
+      const ta = $('#ai-input');
+      if (kind === 'due') {
+        addDueReviewToAiCtx();
+        if (ta) ta.value = '看看我刚带进来的今日待复习清单，按「最容易混淆的概念」给我排个复习顺序，挑其中一道用提问引导我做（先别直接报答案）。';
+      } else if (kind === 'quiz') {
+        if (ta) ta.value = '围绕当前这张学习卡片考考我：出 2 个有区分度的小问题，等我回答后再点评，先别直接告诉我标准答案。';
+      } else if (kind === 'pitan') {
+        const subj = currentEntryForAi() ? subjectOf(currentEntryForAi()) : '';
+        const wsRaw = (typeof weakStats === 'function') ? weakStats(subj ? ENTRIES.filter((e) => subjectOf(e) === subj) : ENTRIES) : [];
+        const ws = (Array.isArray(wsRaw) ? wsRaw : ((wsRaw && wsRaw.items) || [])).slice(0, 8);
+        aiDock.ctxItems.push({ id: 'weak:' + Date.now(), kind: 'weak', label: (subj || '全科') + '薄弱点汇总', badge: '薄弱点统计', text: '【薄弱知识点统计】\n' + (ws.map((w) => '- ' + w.text + '（出现 ' + w.count + ' 次）').join('\n') || '暂无薄弱点数据') });
+        renderAiCtxStrip();
+        if (ta) ta.value = '根据我刚附上的薄弱点统计，帮我分析最根源的 3 个知识漏洞，并给一个这周能执行的小补救计划（每步不超过 30 分钟）。';
+      }
+      const taEl = $('#ai-input');
+      if (taEl) { taEl.focus(); }
+      return;
+    }
+
+    const actBtn = t.closest('[data-ai-dock-act]');
+    if (!actBtn) return;
+    const act = actBtn.getAttribute('data-ai-dock-act');
+    switch (act) {
+      case 'close': closeAiDock(); break;
+      case 'send': sendAiChat(); break;
+      case 'stop': stopAiChat(); break;
+      case 'settings': openAiSettingsModal(); break;
+      case 'bridge-pair': openAiBridgePairModal(); break;
+      case 'mount': openAiMountModal(); break;
+      case 'new-chat': if (aiDock.busy) { toast('正在生成回复，稍后再新建'); } else newAiChat(); break;
+      case 'clear-cur-chat': {
+        if (aiDock.busy) { toast('正在生成回复，稍后再清空'); break; }
+        const c = aiActiveChat(); c.messages = []; c.title = '新对话';
+        saveAiChats(); renderAiChatSelect(); renderAiMsgs(); toast('当前对话已清空');
+        break;
+      }
+      case 'toggle-allow-analysis': {
+        aiSettings.allowAnalysis = !aiSettings.allowAnalysis;
+        saveAiSettings();
+        // 同步刷新手动卡片的切片文本（防剧透开关变化后重新计算）
+        aiDock.ctxItems = aiDock.ctxItems.map((c) => {
+          if (c.kind === 'entry' && c.id.indexOf('entry:') === 0) {
+            const e = ENTRIES.find((x) => x.id === c.id.slice(6));
+            if (e) { const sl = entryContextSlice(e, aiSettings.allowAnalysis); c.text = sl.text; c.badge = sl.hidden ? '已遮住解析·仅题干' : '含完整正文'; }
+          }
+          return c;
+        });
+        renderAiCtxStrip();
+        toast(aiSettings.allowAnalysis ? '已允许遮解析时附带解析' : '已开启防剧透：遮解析时只带题干');
+        break;
+      }
+      case 'add-due': addDueReviewToAiCtx(); break;
+      case 'copy-prompt': {
+        const txt = aiBuildCopyPrompt($('#ai-input') ? $('#ai-input').value : '');
+        copyText(txt, '已复制完整提问（含上下文与挂载规则），去任意 AI 粘贴即可');
+        break;
+      }
+      case 'copy-last': {
+        const chat = aiActiveChat();
+        const lastUser = chat.messages.slice().reverse().find((m) => m.role === 'user');
+        copyText(aiBuildCopyPrompt(lastUser ? lastUser.content : ''), '已复制，去豆包或其他 AI 粘贴即可');
+        break;
+      }
+      case 'view-payload': viewAiPayloadPreview(); break;
+    }
+  }
+
+  function initAiDockGlobal() {
+    const btn = $('#ai-dock-btn');
+    if (btn) btn.addEventListener('click', () => toggleAiDock());
+    // 路由切换时刷新上下文纸片（若抽屉打开）
+    window.addEventListener('hashchange', () => { if (aiDock.open) { renderAiCtxStrip(); renderAiStatusBar(); } });
+    // 点击详情页「遮住解析自测」相关按钮后即时刷新防剧透状态
+    document.addEventListener('click', (ev) => {
+      const t = ev.target;
+      if (!(t instanceof Element)) return;
+      if (t.closest('[data-open-ai-dock]')) { openAiDock(); return; }
+      if (t.closest('[data-entry-quiz]') && aiDock.open) {
+        setTimeout(() => {
+          if (!aiDock.open) return;
+          aiDock.ctxItems = aiDock.ctxItems.map((c) => {
+            if (c.kind === 'entry' && c.id.indexOf('entry:') === 0) {
+              const e = ENTRIES.find((x) => x.id === c.id.slice(6));
+              if (e) { const sl = entryContextSlice(e, aiSettings.allowAnalysis); c.text = sl.text; c.badge = sl.hidden ? '已遮住解析·仅题干' : '含完整正文'; }
+            }
+            return c;
+          });
+          renderAiCtxStrip();
+        }, 40);
+      }
+    });
+    // 页面点空白处收起搜索建议
+    document.addEventListener('click', (ev) => {
+      const t = ev.target;
+      if (aiDock.open && t instanceof Element && !t.closest('#ai-suggest-pop') && !t.closest('#ai-ctx-search')) hideAiSuggest();
+    });
+    // 首次进入后台静默探测一次本地小助手（不弹窗不打扰）
+    setTimeout(() => { aiBridgeConnect(null, { silent: true }).catch(() => {}); }, 800);
+  }
+
+  /* ---------------- #/ai 页面：连接三 AI 工具 + 规则与技能同步中心 ---------------- */
+  const aiPageUi = {
+    openConn: true,
+    openSync: true,
+    libQuery: '',
+    libKind: 'all',
+    libOrigin: 'all',
+    syncPreview: null,
+    syncLastAction: '',
+    busy: false,
+  };
+
+  function aiPageMcpInfo() {
+    if (aiBridge.status === 'online' && aiBridge.info && aiBridge.info.mcp) return aiBridge.info.mcp;
+    return null;
+  }
+
+  function aiBridgeStatusPillHtml() {
+    if (aiBridge.status === 'online') {
+      return '<div class="ai-bridge-status-bar is-online">' +
+        '<div class="ai-bs-left"><span class="ai-dot ok"></span><b>本地小助手已连接</b><span class="ai-bs-sub">可以直接预览同步、裁决冲突、挂载技能，并在上方 AI 助手里对话</span></div>' +
+        '<button type="button" class="ai-mini-link" data-ai-page-act="reconnect">刷新状态</button></div>';
+    }
+    return '<div class="ai-bridge-status-bar">' +
+      '<div class="ai-bs-left"><span class="ai-dot ' + (aiBridge.status === 'need_pair' ? 'warn' : 'off') + '"></span><b>' +
+      esc(aiBridge.status === 'need_pair' ? '本地小助手已启动，输入配对码连接' : (aiBridge.status === 'checking' ? '正在检测本地小助手…' : '本地小助手未连接')) + '</b>' +
+      '<span class="ai-bs-sub">配对码在「启动本地AI助手.bat」打开的窗口里，也会自动带在弹出的网页链接里</span></div>' +
+      '<div class="ai-bs-inputs">' +
+        '<input type="text" id="ai-page-pair-input" class="ai-page-pair-input" placeholder="粘贴配对码…" value="' + esc(aiBridgePair()) + '" autocomplete="off" />' +
+        '<button type="button" class="ai-chip-btn caramel" data-ai-page-act="connect-bridge">连接</button>' +
+      '</div></div>';
+  }
+
+  function clientConnectCardsHtml() {
+    const m = aiPageMcpInfo();
+    const mcpJson = m ? JSON.stringify(m.json_config, null, 2) : '';
+    const taPath = (m && aiBridge.info.mcp_config_files && aiBridge.info.mcp_config_files['teleagent-mcp.json'])
+      ? aiBridge.info.mcp_config_files['teleagent-mcp.json'].path : '';
+
+    // 离线时显示参数位置提示（不硬编码任何本机盘符路径，路径由桥接运行时返回）
+    const cmdBox = (val, label) => val
+      ? '<code class="ai-mcp-code">' + esc(val) + '</code>'
+      : '<code class="ai-mcp-code placeholder">' + esc(label) + '</code>';
+
+    let html = '<div class="ai-client-grid">';
+
+    // 1. 豆包
+    html += '<article class="ai-client-card pal-1">' +
+      '<div class="ai-client-head"><span class="ai-client-stamp">豆</span><div><h3>豆包</h3><p>日常学习答疑主力 · 连上后直接读写学习卡片</p></div></div>' +
+      '<div class="ai-client-sec-title">方式一：让豆包里的 AI 直接用知识库（MCP 插座）</div>' +
+      '<ol class="ai-client-steps">' +
+        '<li>豆包左侧点 <b>插件·技能·伙伴</b> → 插件右上角 <b>+ 添加</b> → <b>新建自定义连接器</b>。</li>' +
+        '<li>传输类型选 <b>STDIO</b>（本地程序），名称填 <code>知识库</code>，把下面「命令」和「参数」分别粘进去。</li>' +
+        '<li>保存后回到对话框，输入 <code>/</code> 或点工具图标选中它，说一句：<i>「用知识库搜一下戴维南定理」</i>。</li>' +
+      '</ol>' +
+      '<div class="ai-mcp-field"><span>命令（Python 程序）</span>' + cmdBox(m ? m.command : '', m ? '' : '连接本地小助手后自动填入 Python 完整路径') + '</div>' +
+      '<div class="ai-mcp-field"><span>参数（MCP 脚本路径）</span>' + cmdBox(m ? (m.args || []).join(' ') : '', m ? '' : '连接本地小助手后自动填入 kb_mcp_server.py 完整路径（相对路径为 tools/kb_mcp_server.py）') + '</div>' +
+      '<div class="ai-client-btn-row">' +
+        '<button type="button" class="ai-chip-btn caramel" data-ai-client-act="copy-cmd">复制命令</button>' +
+        '<button type="button" class="ai-chip-btn caramel" data-ai-client-act="copy-args">复制参数</button>' +
+        '<button type="button" class="ai-chip-btn" data-ai-client-act="copy-json">复制完整 JSON</button>' +
+      '</div>' +
+      '<div class="ai-client-sec-title">方式二：不开 MCP 也能马上问</div>' +
+      '<div class="ai-client-btn-row">' +
+        '<button type="button" class="ai-chip-btn" data-ai-client-act="copy-brief" data-client="豆包">复制带知识库背景的提问</button>' +
+        '<button type="button" class="ai-chip-btn soft" data-ai-client-act="launch" data-client="doubao"' + (aiBridge.status === 'online' ? '' : ' data-need-bridge="1"') + '>启动豆包客户端</button>' +
+      '</div>' +
+    '</article>';
+
+    // 2. TeleAgent
+    html += '<article class="ai-client-card pal-2">' +
+      '<div class="ai-client-head"><span class="ai-client-stamp">T</span><div><h3>TeleAgent</h3><p>天翼星辰智能体 · 适合开发、嵌入式与文件协作</p></div></div>' +
+      '<div class="ai-client-sec-title">接入知识库 MCP（官方「从 JSON 导入」）</div>' +
+      '<p class="ai-client-note">它的连接配置保存在软件内部数据库里，直接改数据库文件有损坏风险，所以走官方导入通道最稳（只需约 15 秒）。</p>' +
+      '<ol class="ai-client-steps">' +
+        '<li>点下面「复制导入 JSON」（或连接本地小助手后直接用已生成的导入文件）。</li>' +
+        '<li>在 TeleAgent 点 <b>头像浮窗 → 设置 → 工具设置</b> → <b>从 JSON 导入</b>，粘贴后确认。</li>' +
+        '<li>工具列表里出现 <code>kb-knowledge</code> 并显示<b>已连接</b>就成功了。可以直接对它说「调知识库工具搜高频功放」。</li>' +
+      '</ol>' +
+      (taPath ? '<div class="ai-mcp-field"><span>已生成的导入文件（也可以直接选这个文件导入）</span><code class="ai-mcp-code">' + esc(taPath) + '</code></div>' : '') +
+      '<div class="ai-client-btn-row">' +
+        '<button type="button" class="ai-chip-btn caramel" data-ai-client-act="copy-ta-json">复制导入 JSON</button>' +
+        (taPath ? '<button type="button" class="ai-chip-btn" data-ai-client-act="copy-ta-path">复制配置文件路径</button>' : '') +
+      '</div>' +
+      '<div class="ai-client-sec-title">规则与技能</div>' +
+      '<p class="ai-client-note">已与豆包双向同步（同名冲突默认保留各自原版等你选），详见下方同步中心。</p>' +
+      '<div class="ai-client-btn-row">' +
+        '<button type="button" class="ai-chip-btn" data-ai-client-act="copy-brief" data-client="TeleAgent">复制带知识库背景的提问</button>' +
+        '<button type="button" class="ai-chip-btn soft" data-ai-client-act="launch" data-client="teleagent"' + (aiBridge.status === 'online' ? '' : ' data-need-bridge="1"') + '>启动 TeleAgent</button>' +
+      '</div>' +
+    '</article>';
+
+    // 3. WorkBuddy
+    html += '<article class="ai-client-card pal-3">' +
+      '<div class="ai-client-head"><span class="ai-client-stamp">W</span><div><h3>WorkBuddy</h3><p>腾讯 AI 工作台 · 连接知识库读写卡片</p></div></div>' +
+      '<div class="ai-wb-tag">仅连接知识库 MCP · 暂不参与规则与技能同步</div>' +
+      '<div class="ai-client-sec-title">接入方式（两种任选，都给你备好了）</div>' +
+      '<ol class="ai-client-steps">' +
+        '<li><b>自动写入项目级配置（推荐）</b>：连接本地小助手后点「一键写入项目级 MCP 配置」，会在本知识库文件夹下生成 <code>.workbuddy/mcp.json</code>（已加入 .gitignore 不会上传）。用 WorkBuddy 打开本知识库文件夹即可加载。</li>' +
+        '<li><b>手动粘贴</b>：点「复制 MCP JSON」，在 WorkBuddy 的 MCP 设置界面里粘贴添加（若你的版本不自动读项目级文件，用这个方式最稳）。</li>' +
+      '</ol>' +
+      '<div class="ai-client-btn-row">' +
+        '<button type="button" class="ai-chip-btn caramel" data-ai-client-act="wb-write"' + (aiBridge.status === 'online' ? '' : ' data-need-bridge="1"') + '>一键写入项目级配置</button>' +
+        '<button type="button" class="ai-chip-btn" data-ai-client-act="copy-json">复制 MCP JSON</button>' +
+      '</div>' +
+      '<div class="ai-client-btn-row">' +
+        '<button type="button" class="ai-chip-btn" data-ai-client-act="copy-brief" data-client="WorkBuddy">复制带知识库背景的提问</button>' +
+        '<button type="button" class="ai-chip-btn soft" data-ai-client-act="launch" data-client="workbuddy"' + (aiBridge.status === 'online' ? '' : ' data-need-bridge="1"') + '>启动 WorkBuddy</button>' +
+      '</div>' +
+    '</article>';
+
+    html += '</div>';
+    html += '<p class="ai-sec-foot-note">MCP 大白话解释：MCP（模型上下文协议）就像给 AI 工具装的「统一 USB 插座」。装上这个知识库插座后，三个软件里的 AI 都能自己搜你的学习卡片、看薄弱点、按你的协议写新卡片。</p>';
+    return html;
+  }
+
+  function syncReportSummaryHtml(rep, isPreview) {
+    if (!rep || !rep.summary) return '';
+    const s = rep.summary;
+    const tagList = (arr) => (arr && arr.length)
+      ? '<div class="ai-sr-tags">' + arr.map((n) => '<span class="ai-sr-tag">' + esc(n) + '</span>').join('') + '</div>' : '';
+    const conflictsList = Array.isArray(rep.conflicts) ? rep.conflicts.map((c) => (typeof c === 'string' ? c : c.name)) : [];
+    const extDeps = rep.external_dependencies && typeof rep.external_dependencies === 'object' ? Object.keys(rep.external_dependencies) : [];
+    return '<div class="ai-sr-box' + (isPreview ? ' is-preview' : ' is-done') + '">' +
+      '<div class="ai-sr-title">' + (isPreview ? '预览结果（尚未修改任何文件）' : '上次执行结果') +
+        '<span>' + esc(String(rep.time || '').replace('T', ' ')) + '</span></div>' +
+      '<div class="ai-sr-stats">' +
+        '<div class="ai-sr-stat"><b>' + (s.will_or_did_add_to_doubao || 0) + '</b><span>' + (isPreview ? '将补给' : '已补给') + '豆包</span></div>' +
+        '<div class="ai-sr-stat"><b>' + (s.will_or_did_add_to_teleagent || 0) + '</b><span>' + (isPreview ? '将补给' : '已补给') + 'TeleAgent</span></div>' +
+        '<div class="ai-sr-stat"><b>' + (s.already_synced || 0) + '</b><span>双方已一致</span></div>' +
+        '<div class="ai-sr-stat warn"><b>' + conflictsList.length + '</b><span>冲突待你选</span></div>' +
+      '</div>' +
+      '<details class="ai-sr-details"><summary>查看具体技能名单（点开展开）</summary>' +
+        '<p class="ai-sr-sub">补给豆包（' + (rep.added_to_doubao || []).length + '）</p>' + (tagList(rep.added_to_doubao) || '<p class="ai-sr-none">无</p>') +
+        '<p class="ai-sr-sub">补给 TeleAgent（' + (rep.added_to_teleagent || []).length + '）</p>' + (tagList(rep.added_to_teleagent) || '<p class="ai-sr-none">无</p>') +
+        (conflictsList.length ? '<p class="ai-sr-sub">同名不同内容（不自动覆盖，在下方冲突区处理）：' + esc(conflictsList.join('、')) + '</p>' : '') +
+      '</details>' +
+      (rep.skipped_teleagent_platform_or_hub && rep.skipped_teleagent_platform_or_hub.length
+        ? '<p class="ai-sr-note">为保护你的豆包工作区清爽好用，另有 ' + rep.skipped_teleagent_platform_or_hub.length + ' 个 TeleAgent 官方广场/平台专属技能未自动拷进豆包（如果它们和豆包已有技能同名且内容不同，仍会出现在冲突区保护原件）。</p>' : '') +
+      (extDeps.length ? '<p class="ai-sr-note warn">外部工具依赖提醒：以下技能正文中调用了专用命令行小工具（换到另一个 AI 用时若提示找不到命令属正常，跳过对应工具步骤即可）：' + esc(extDeps.slice(0, 10).join('、')) + '</p>' : '') +
+    '</div>';
+  }
+
+  function conflictsHtml(rep) {
+    const list = (rep && Array.isArray(rep.conflicts)) ? rep.conflicts : [];
+    if (!list.length) return '';
+    const cards = list.map((c) => {
+      if (!c || typeof c !== 'object') return '';
+      const dTime = String(c.doubao_modified || '');
+      const tTime = String(c.teleagent_modified || '');
+      const tNewer = tTime && (!dTime || tTime > dTime);
+      const dNewer = dTime && (!tTime || dTime > tTime);
+      const cfTip = tNewer
+        ? 'TeleAgent 这份最后修改时间更晚，可展开对照后点「用 TeleAgent 版」；拿不准就点「保持各自原版」最稳妥。'
+        : (dNewer ? '豆包这份最后修改时间更晚，可展开对照后点「用豆包版」；拿不准就点「保持各自原版」最稳妥。' : '两边时间接近，建议展开对照内容后选择；拿不准就点「保持各自原版」。');
+      return '<div class="ai-conflict-card">' +
+        '<div class="ai-cf-head"><b>' + esc(c.name) + '</b><span class="ai-cf-safe">✓ 两边原文件均未改动</span></div>' +
+        '<p class="ai-cf-meta">豆包版：' + (c.doubao_files || 0) + ' 个文件 · ' + esc(dTime) + (dNewer ? ' <em class="ai-cf-newer">较新</em>' : '') + '<br>TeleAgent 版：' + (c.teleagent_files || 0) + ' 个文件 · ' + esc(tTime) + (tNewer ? ' <em class="ai-cf-newer">较新</em>' : '') + ' <span class="ai-cf-diff">（正文相差约 +' + (c.skill_md_lines_added_in_ta || 0) + ' / −' + (c.skill_md_lines_removed_in_ta || 0) + ' 行）</span></p>' +
+        '<p class="ai-cf-tip">' + esc(cfTip) + '</p>' +
+        '<details class="ai-cf-preview"><summary>展开看两边 SKILL.md 开头对照</summary>' +
+          '<div class="ai-cf-cols"><div><b>豆包版开头</b><pre>' + esc((c.doubao_preview || []).join('\n')) + '</pre></div>' +
+          '<div><b>TeleAgent 版开头</b><pre>' + esc((c.teleagent_preview || []).join('\n')) + '</pre></div></div>' +
+        '</details>' +
+        '<div class="ai-cf-btns">' +
+          '<button type="button" class="ai-chip-btn caramel" data-ai-resolve="' + esc(c.name) + '" data-dec="doubao">用豆包版</button>' +
+          '<button type="button" class="ai-chip-btn caramel" data-ai-resolve="' + esc(c.name) + '" data-dec="teleagent">用 TeleAgent 版</button>' +
+          '<button type="button" class="ai-chip-btn" data-ai-resolve="' + esc(c.name) + '" data-dec="keep">保持各自原版</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+    return '<div class="ai-conflict-section"><h3>同名技能冲突对照（' + list.length + ' 项待你决定）</h3>' +
+      '<p class="ai-sr-note">这几个技能两边都有、但内容不完全一样。你点下面按钮之前，它们各自文件夹里的原文件一个字节都没动；选替换时也会先自动备份。</p>' +
+      '<div class="ai-conflict-list">' + cards + '</div></div>';
+  }
+
+  function libFilteredAssets() {
+    return (aiBridge.assets || []).filter((a) => {
+      if (aiPageUi.libKind !== 'all' && a.kind !== aiPageUi.libKind) return false;
+      if (aiPageUi.libOrigin !== 'all') {
+        if (aiPageUi.libOrigin === 'both' && a.origin !== 'both') return false;
+        if (aiPageUi.libOrigin === 'doubao' && a.origin !== 'doubao' && a.origin !== 'both') return false;
+        if (aiPageUi.libOrigin === 'teleagent' && a.origin !== 'teleagent' && a.origin !== 'both') return false;
+      }
+      const q = aiPageUi.libQuery.trim().toLowerCase();
+      if (q && !(String(a.title) + ' ' + String(a.desc || '') + ' ' + String(a.origin_label || '')).toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  function aiSmartExcerpt(raw, maxLen) {
+    let s = String(raw || '').replace(/\s+/g, ' ').trim();
+    s = s.replace(/\*\*/g, '').replace(/^[*•·\-\s]+/, '').replace(/^[-—–>|\s]+/, '').trim();
+    if (!s || s.length < 2) return '';
+    if (s.length > maxLen) {
+      const win = s.slice(0, maxLen + 1);
+      let cut = -1;
+      for (const sep of ['。', '；', '，', '、', '. ', ', ', ' ']) {
+        const idx = win.lastIndexOf(sep);
+        if (idx >= Math.floor(maxLen * 0.5)) { cut = idx + (sep.length > 1 ? 0 : (sep === '。' ? 1 : 0)); break; }
+      }
+      if (cut <= 0) cut = maxLen - 1;
+      s = s.slice(0, cut).replace(/[，、：:;；\s"“”'‘’（(]+$/, '') + '…';
+    } else {
+      const openQ = (s.match(/[“]/g) || []).length > (s.match(/[”]/g) || []).length;
+      const openSq = (s.match(/"/g) || []).length % 2 === 1;
+      if (openQ) s += '”';
+      else if (openSq) s += '"';
+    }
+    return s;
+  }
+
+  function libGridHtml() {
+    const list = libFilteredAssets();
+    if (!list.length) return '<div class="empty-inline">没有匹配的规则或技能（可切换上方筛选或清空搜索词）。</div>';
+    return '<div class="ai-lib-grid">' + list.slice(0, 80).map((a, i) => {
+      const pal = ((i % 6) + 1);
+      return '<button type="button" class="ai-asset-note pal-' + pal + '" data-ai-asset-rel="' + esc(a.rel) + '">' +
+        '<span class="ai-note-tape" aria-hidden="true"></span>' +
+        '<span class="ai-note-top"><span class="ai-note-kind">' + (a.kind === 'skill' ? 'Skill 技能' : '规则 .md') + '</span><span class="ai-note-src">' + esc(a.origin_label) + '</span></span>' +
+        '<b class="ai-note-title">' + esc(a.title) + '</b>' +
+        '<span class="ai-note-desc">' + esc(aiSmartExcerpt(a.desc, 52) || (a.kind === 'skill' ? '点开查看这份技能的完整用法、触发场景与配套脚本' : '点开查看这份规则的完整说明与原文')) + '</span>' +
+        '<span class="ai-note-go">查看全文 / 挂载 →</span>' +
+      '</button>';
+    }).join('') + '</div>' + (list.length > 80 ? '<p class="ai-sr-note">共匹配 ' + list.length + ' 张，这里先展示前 80 张，可用上方搜索框精确找。</p>' : '');
+  }
+
+  function libSlotInnerHtml() {
+    const kindPill = (val, label) => '<button type="button" class="ai-filter-pill' + (aiPageUi.libKind === val ? ' is-active' : '') + '" data-lib-kind="' + val + '">' + label + '</button>';
+    const originPill = (val, label) => '<button type="button" class="ai-filter-pill' + (aiPageUi.libOrigin === val ? ' is-active' : '') + '" data-lib-origin="' + val + '">' + label + '</button>';
+    return '<div class="ai-lib-filter-bar">' +
+        '<div class="ai-lib-pills">' + kindPill('all', '全部') + kindPill('rule', '规则 .md') + kindPill('skill', '技能 Skill') + '</div>' +
+        '<div class="ai-lib-pills">' + originPill('all', '全部来源') + originPill('doubao', '豆包') + originPill('teleagent', 'TeleAgent') + originPill('both', '双方共有') + '</div>' +
+      '</div>' +
+      '<div class="ai-lib-count-line">匹配 ' + libFilteredAssets().length + ' 张纸片 · 点开可全文阅读、复制、打包下载技能或挂载给 AI</div>' +
+      libGridHtml();
+  }
+
+  function syncCenterHtml() {
+    const latestRep = aiPageUi.syncPreview || aiBridge.lastSyncReport;
+    let inner = '';
+    if (aiBridge.status !== 'online') {
+      inner = '<div class="ai-sync-offline-card">' +
+        '<div class="ai-so-icon">纸</div><div><b>连接本机小助手后，这里会变成你的「规则与技能中控台」</b>' +
+        '<ol class="ai-client-steps">' +
+          '<li>在电脑上双击知识库文件夹里的 <b>启动本地AI助手.bat</b>（它只在你本机运行，窗口里会显示配对码，并自动弹出带配对码的网页）。</li>' +
+          '<li>把上方状态条里的配对码填好（或自动配对成功后），这里就能<b>预览同步 → 确认执行</b>、裁决同名冲突、浏览全部规则与技能纸片。</li>' +
+          '<li><b>隐私承诺</b>：同步出来的规则、技能包、API Key 全部保存在仓库外的本机「AI同步中心」文件夹里，<b>不会放进 git 仓库，也绝不会上传到公开 GitHub</b>。WorkBuddy 完全不参与同步。</li>' +
+        '</ol></div></div>';
+    } else {
+      const onlineCount = (aiBridge.assets || []).length;
+      inner = '<div class="ai-sync-actions">' +
+        '<button type="button" class="ai-chip-btn" data-ai-page-act="sync-dry"' + (aiPageUi.busy ? ' disabled' : '') + '>① 预览同步（不改文件）</button>' +
+        '<button type="button" class="ai-chip-btn caramel" data-ai-page-act="sync-apply"' + (aiPageUi.busy ? ' disabled' : '') + '>② 执行双向同步</button>' +
+        '<button type="button" class="ai-chip-btn" data-ai-page-act="mount-core-rules">挂载核心规则给 AI</button>' +
+        '<button type="button" class="ai-chip-btn soft" data-ai-page-act="open-sync-folder">打开本机同步文件夹</button>' +
+        '<button type="button" class="ai-chip-btn soft" data-ai-page-act="refresh-assets">刷新纸片库</button>' +
+      '</div>' +
+      (aiPageUi.busy ? '<div class="ai-sync-busy-line">正在本机执行同步任务，请稍候（不会覆盖任何未裁决的冲突技能）…</div>' : '') +
+      '<div id="ai-sync-preview-slot">' + (aiPageUi.syncPreview ? syncReportSummaryHtml(aiPageUi.syncPreview, true) : (aiBridge.lastSyncReport ? '<p class="ai-sr-note">下方显示最近一次同步记录；点「① 预览同步」可查看当前最新变化。</p>' + syncReportSummaryHtml(aiBridge.lastSyncReport, false) : '<p class="ai-sr-note">还没有运行过同步预览，先点上面的「① 预览同步」看看吧。</p>')) + '</div>' +
+      '<div id="ai-conflict-slot">' + conflictsHtml(latestRep) + '</div>' +
+      '<div class="ai-lib-section"><div class="ai-lib-head"><h3>规则与技能纸片库（' + onlineCount + ' 张）</h3>' +
+        '<input type="search" id="ai-lib-search" class="ai-lib-search" placeholder="搜索规则或技能名称、简介…" value="' + esc(aiPageUi.libQuery) + '" autocomplete="off" /></div>' +
+        '<div id="ai-lib-slot">' + libSlotInnerHtml() + '</div></div>';
+    }
+
+    return '<section class="card ai-hub-section">' +
+      '<div class="ai-hub-head"><div><h2>规则（.md）与技能（Skill）同步中心</h2><p>豆包 ↔ TeleAgent 双向合并 · 同名不盲盖 · 只存本机不上传 GitHub</p></div>' +
+        '<button type="button" class="collapse-pill' + (aiPageUi.openSync ? ' is-open' : '') + '" data-ai-page-act="toggle-sec" data-sec="sync">' + (aiPageUi.openSync ? '收起 −' : '展开 +') + '</button></div>' +
+      '<div class="ai-hub-body"' + (aiPageUi.openSync ? '' : ' hidden') + '>' + aiBridgeStatusPillHtml() + inner +
+        '<div class="ai-wb-isolation-note"><b>WorkBuddy 说明：</b>按你的约定，WorkBuddy 只在上一个版块里连接知识库 MCP，它的规则与技能目录既不读取也不同步（已通过文件哈希对比实测 0 改动）。</div>' +
+      '</div></section>';
+  }
+
+  function aiPageExtraHtml() {
+    return '<section class="card ai-hub-section">' +
+      '<div class="ai-hub-head"><div><h2>连接豆包、TeleAgent、WorkBuddy</h2><p>让三个 AI 工具都能直接查写你的知识库；原有协议交代与协议全文在上方保持不变</p></div>' +
+        '<button type="button" class="collapse-pill' + (aiPageUi.openConn ? ' is-open' : '') + '" data-ai-page-act="toggle-sec" data-sec="conn">' + (aiPageUi.openConn ? '收起 −' : '展开 +') + '</button></div>' +
+      '<div class="ai-hub-body"' + (aiPageUi.openConn ? '' : ' hidden') + '>' + clientConnectCardsHtml() + '</div></section>' +
+      syncCenterHtml();
+  }
+
+  function copyMcpJsonTemplate() {
+    const m = aiPageMcpInfo();
+    const obj = m ? m.json_config : { mcpServers: { 'kb-knowledge': { command: 'python', args: ['tools/kb_mcp_server.py 的完整路径（连接本地小助手后可自动获取）'] } } };
+    copyText(JSON.stringify(obj, null, 2), '已复制 MCP JSON 配置');
+  }
+
+  async function runSyncAction(mode) {
+    if (aiPageUi.busy) { toast('正在执行同步任务，请稍候'); return null; }
+    if (aiBridge.status !== 'online') { toast('请先连接本地小助手'); return null; }
+    aiPageUi.busy = true;
+    refreshSyncActionButtons();
+    try {
+      const data = await aiBridgeFetch('/api/sync', { method: 'POST', body: { mode: mode }, timeoutMs: 200000 });
+      aiPageUi.busy = false;
+      if (mode === 'dry-run') {
+        aiPageUi.syncPreview = data;
+      } else {
+        aiBridge.lastSyncReport = data;
+        aiPageUi.syncPreview = null;
+        try { const a = await aiBridgeFetch('/api/ai-assets', { timeoutMs: 15000 }); aiBridge.assets = (a && a.items) || []; } catch (e) { /* ignore */ }
+      }
+      refreshAiPageDom();
+      return data;
+    } catch (e) {
+      aiPageUi.busy = false;
+      refreshAiPageDom();
+      toast('同步请求未完成：' + (e.message || ''), 5200);
+      return null;
+    }
+  }
+
+  function refreshSyncActionButtons() {
+    const root = $('#ai-page-extra-root');
+    if (!root) return;
+    $$('[data-ai-page-act="sync-dry"], [data-ai-page-act="sync-apply"]', root).forEach((b) => { b.disabled = !!aiPageUi.busy; });
+  }
+
+  async function confirmAndApplySync() {
+    if (aiPageUi.busy) return;
+    // 先跑一次 dry-run 预览，弹窗让用户看清要动什么再确认
+    toast('正在生成同步预览清单…', 2200);
+    const prev = await runSyncAction('dry-run');
+    if (!prev) return;
+    const s = prev.summary || {};
+    openModal({
+      title: '确认执行双向同步吗？',
+      html: '<p class="ai-modal-tip">执行前先完整备份会被改动的文件到本机「AI同步中心/backups」。同名但内容不同的技能<b>绝不自动覆盖</b>。</p>' +
+        '<div class="ai-modal-summary-grid">' +
+          '<div><b>' + (s.will_or_did_add_to_doubao || 0) + '</b><span>个新技能复制到豆包</span></div>' +
+          '<div><b>' + (s.will_or_did_add_to_teleagent || 0) + '</b><span>个新技能复制到 TeleAgent</span></div>' +
+          '<div><b>' + (s.pending_conflicts || 0) + '</b><span>个同名冲突保留各自原版待你裁决</span></div>' +
+          '<div><b>只改标记块</b><span>TeleAgent AGENTS.md 仅更新 KB-SYNC 引用段</span></div>' +
+        '</div>' +
+        '<p class="ai-modal-tip soft">WorkBuddy 完全不参与本次同步。若 TeleAgent 或豆包正在运行，重启客户端后新技能生效。</p>',
+      confirmLabel: '确认执行同步',
+      cancelLabel: '先不同步',
+      onAction: {
+        confirm: async () => {
+          const done = await runSyncAction('apply');
+          if (done && done.ok) {
+            const ds = done.summary || {};
+            toast('同步完成：补给豆包 ' + (ds.will_or_did_add_to_doubao || 0) + ' 个，补给 TeleAgent ' + (ds.will_or_did_add_to_teleagent || 0) + ' 个，待裁决冲突 ' + (ds.pending_conflicts || 0) + ' 个（已完整备份）', 6000);
+          }
+        },
+      },
+    });
+  }
+
+  async function resolveConflictAction(name, decision) {
+    if (!name) return;
+    const label = decision === 'doubao' ? '用豆包版替换 TeleAgent 目录里的同名技能' : (decision === 'teleagent' ? '用 TeleAgent 版替换豆包目录里的同名技能' : '保持两边各自的现有原版，以后不再反复提示这条冲突');
+    openModal({
+      title: '确认冲突处理方式：' + name,
+      html: '<p class="ai-modal-tip">你选择的操作：<b>' + esc(label) + '</b></p>' +
+        (decision === 'keep'
+          ? '<p class="ai-modal-tip soft">此选项不修改任何技能文件，只在本机记录「这条冲突保持各自原版」。如果以后其中一边又被改了，系统会重新提示你。</p>'
+          : '<p class="ai-modal-tip soft">安全保护：替换前会自动把被替换一方的整个旧技能文件夹移入本机「AI同步中心/backups」备份目录（不会删除丢失），随时可以找回。</p>'),
+      confirmLabel: decision === 'keep' ? '保持各自原版' : '确认替换（已备份）',
+      cancelLabel: '再想想',
+      onAction: {
+        confirm: async () => {
+          try {
+            const res = await aiBridgeFetch('/api/sync-resolve', { method: 'POST', body: { skill: name, decision: decision }, timeoutMs: 120000 });
+            // 从本地冲突列表里去掉已裁决项并局部刷新
+            const rmFrom = (rep) => { if (rep && Array.isArray(rep.conflicts)) rep.conflicts = rep.conflicts.filter((c) => (typeof c === 'string' ? c : c.name) !== name); };
+            rmFrom(aiPageUi.syncPreview);
+            rmFrom(aiBridge.lastSyncReport);
+            try { const a = await aiBridgeFetch('/api/ai-assets', { timeoutMs: 15000 }); aiBridge.assets = (a && a.items) || []; } catch (e) { /* ignore */ }
+            refreshSyncSectionsAfterResolve();
+            if (res && res.errors && res.errors.length) toast('处理时出现提示：' + res.errors[0], 5000);
+            else toast('已处理冲突：' + name + (decision === 'keep' ? '（保持各自原版）' : '（已备份后替换）'), 4200);
+          } catch (e) {
+            toast('裁决请求失败：' + (e.message || ''), 5000);
+          }
+        },
+      },
+    });
+  }
+
+  function refreshSyncSectionsAfterResolve() {
+    const prevSlot = $('#ai-sync-preview-slot');
+    if (prevSlot && aiPageUi.syncPreview) prevSlot.innerHTML = syncReportSummaryHtml(aiPageUi.syncPreview, true);
+    const cfSlot = $('#ai-conflict-slot');
+    if (cfSlot) cfSlot.innerHTML = conflictsHtml(aiPageUi.syncPreview || aiBridge.lastSyncReport);
+    const libSlot = $('#ai-lib-slot');
+    if (libSlot) libSlot.innerHTML = libSlotInnerHtml();
+    if (aiBridge.status === 'online') {
+      const h3 = $('#ai-page-extra-root .ai-lib-head h3');
+      if (h3) h3.textContent = '规则与技能纸片库（' + (aiBridge.assets || []).length + ' 张）';
+    }
+  }
+
+  async function mountCoreRulesToAi() {
+    if (aiBridge.status !== 'online') { toast('请先连接本地小助手'); return; }
+    const rels = ['rules/doubao/doubao-study-rules.md', 'rules/teleagent/embedded-teaching-rules.md'];
+    let added = 0;
+    for (const rel of rels) {
+      try {
+        const d = await aiBridgeFetch('/api/ai-asset-file?rel=' + encodeURIComponent(rel), { timeoutMs: 15000 });
+        if (d && d.item && d.item.content) {
+          aiDock.mounts = aiDock.mounts.filter((m) => m.rel !== rel);
+          aiDock.mounts.push({ rel: rel, title: d.item.title, content: String(d.item.content).slice(0, 40000) });
+          added++;
+        }
+      } catch (e) { /* 某条不存在时忽略 */ }
+    }
+    aiDock.mounts = aiDock.mounts.slice(0, 12);
+    saveMounts();
+    openAiDock();
+    renderAiMountTags();
+    toast(added ? '已把 ' + added + ' 份核心规则挂载给 AI 学习搭子，直接提问即可' : '未找到规则正文，请先运行一次同步');
+  }
+
+  async function openAiAssetDetailModal(rel) {
+    if (aiBridge.status !== 'online') { toast('请先连接本地小助手'); return; }
+    toast('正在读取全文…', 1600);
+    try {
+      const d = await aiBridgeFetch('/api/ai-asset-file?rel=' + encodeURIComponent(rel), { timeoutMs: 20000 });
+      const it = d && d.item;
+      if (!it) { toast('没有读取到内容'); return; }
+      const filesHtml = (it.files && it.files.length > 1)
+        ? '<details class="ai-modal-files"><summary>技能包附属文件（共 ' + it.files.length + ' 个）</summary><p>' + it.files.map((f) => '<code>' + esc(f) + '</code>').join(' ') + '</p></details>' : '';
+      openModal({
+        title: (it.kind === 'skill' ? '技能 Skill：' : '规则 .md：') + it.title,
+        html: '<div class="ai-asset-detail-head"><span class="ai-note-kind">' + (it.kind === 'skill' ? 'Skill 技能' : '规则') + '</span><span>' + esc(it.origin_label || '') + '</span></div>' +
+          '<div class="prose ai-asset-prose">' + renderMarkdown(it.content || '') + '</div>' + filesHtml +
+          '<div class="ai-asset-extra-btns">' +
+            '<button type="button" class="ai-chip-btn" data-modal-asset-copy="1">复制全文</button>' +
+            (it.kind === 'skill' ? '<button type="button" class="ai-chip-btn" data-modal-asset-zip="1">下载技能包 .zip</button>' : '') +
+          '</div>',
+        confirmLabel: '挂载到 AI 助手',
+        cancelLabel: '关闭',
+        onAction: {
+          confirm: () => {
+            aiDock.mounts = aiDock.mounts.filter((m) => m.rel !== it.rel);
+            aiDock.mounts.push({ rel: it.rel, title: it.title, content: String(it.mount_text || it.content || '').slice(0, 40000) });
+            aiDock.mounts = aiDock.mounts.slice(0, 12);
+            saveMounts();
+            openAiDock();
+            renderAiMountTags();
+            toast('已挂载「' + it.title + '」到 AI 学习搭子');
+          },
+          _onOpen: (wrap) => {
+            const modal = $('.kb-modal', wrap);
+            if (modal) modal.classList.add('ai-asset-modal');
+            typeset(wrap);
+            wrap.addEventListener('click', async (ev) => {
+              const t = ev.target;
+              if (!(t instanceof Element)) return;
+              if (t.closest('[data-modal-asset-copy]')) {
+                copyText(it.content || '', '已复制全文');
+              } else if (t.closest('[data-modal-asset-zip]')) {
+                try {
+                  const headers = {};
+                  if (aiBridgePair()) headers['Authorization'] = 'Bearer ' + aiBridgePair();
+                  const r = await fetch(aiBridgeOrigin() + '/api/ai-asset-zip?rel=' + encodeURIComponent(it.rel), { headers: headers });
+                  if (!r.ok) throw new Error('下载失败（HTTP ' + r.status + '）');
+                  const blob = await r.blob();
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = (it.name || 'skill') + '.zip';
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  setTimeout(() => URL.revokeObjectURL(url), 5000);
+                  toast('已开始下载技能包 .zip');
+                } catch (e) { toast('下载 .zip 失败：' + (e.message || '')); }
+              }
+            });
+          },
+        },
+      });
+    } catch (e) {
+      toast('读取失败：' + (e.message || ''), 4200);
+    }
+  }
+
+  function buildClientBriefText(clientName) {
+    const pubBase = 'https://yjw256.github.io/knowledge-base/';
+    const ctxs = aiCollectContexts();
+    const lines = [
+      '我的个人知识库网站：' + pubBase,
+      '如果你已连接我的本地 MCP 工具 kb-knowledge，请优先调用它的工具帮我查学习卡片（kb_search 搜索、kb_read 读全文、kb_weak_points 查薄弱点、kb_due_reviews 查待复习、kb_create_entry 按协议新建卡片；新建前先调 kb_get_protocol 看入库规范，注意每累计 10 个问题再集中 build 上传，且绝不把姓名学号写进仓库）。',
+    ];
+    ctxs.slice(0, 4).forEach((c) => lines.push('【参考卡片/上下文：' + c.label + '】\n' + c.text.slice(0, 4000)));
+    lines.push('【我的问题】请帮我看看这部分内容或告诉我你还需要什么信息。（如果你现在还没连上 kb-knowledge，先告诉我你已经准备好，或告诉我需要开哪个工具。）');
+    return lines.join('\n\n');
+  }
+
+  function bindAiPageStaticInputs() {
+    const root = $('#ai-page-extra-root');
+    if (!root || root.getAttribute('data-ai-bound') === '1') return;
+    root.setAttribute('data-ai-bound', '1');
+
+    root.addEventListener('input', (ev) => {
+      const el = ev.target;
+      if (el && el.id === 'ai-lib-search') {
+        aiPageUi.libQuery = el.value || '';
+        // 只更新下方筛选胶囊与纸片网格容器，不重绘搜索框本身，保证打字不丢光标
+        const slot = $('#ai-lib-slot');
+        if (slot) slot.innerHTML = libSlotInnerHtml();
+      }
+    });
+
+    root.addEventListener('click', async (ev) => {
+      const t = ev.target;
+      if (!(t instanceof Element)) return;
+
+      const kb = t.closest('[data-lib-kind]');
+      if (kb) { aiPageUi.libKind = kb.getAttribute('data-lib-kind'); const s = $('#ai-lib-slot'); if (s) s.innerHTML = libSlotInnerHtml(); return; }
+      const ob = t.closest('[data-lib-origin]');
+      if (ob) { aiPageUi.libOrigin = ob.getAttribute('data-lib-origin'); const s = $('#ai-lib-slot'); if (s) s.innerHTML = libSlotInnerHtml(); return; }
+
+      const assetBtn = t.closest('[data-ai-asset-rel]');
+      if (assetBtn) { openAiAssetDetailModal(assetBtn.getAttribute('data-ai-asset-rel')); return; }
+
+      const resBtn = t.closest('[data-ai-resolve]');
+      if (resBtn) { resolveConflictAction(resBtn.getAttribute('data-ai-resolve'), resBtn.getAttribute('data-dec')); return; }
+
+      const clBtn = t.closest('[data-ai-client-act]');
+      if (clBtn) {
+        const act = clBtn.getAttribute('data-ai-client-act');
+        const m = aiPageMcpInfo();
+        if (act === 'copy-cmd') {
+          if (m) copyText(m.command, '已复制命令（Python 路径）');
+          else { copyText('python', '已复制 python（连接本地小助手后可复制完整路径）'); }
+        } else if (act === 'copy-args') {
+          if (m) copyText((m.args || []).join(' '), '已复制参数（MCP 脚本路径）');
+          else copyText('tools/kb_mcp_server.py', '已复制相对路径；连接本地小助手后可复制完整绝对路径');
+        } else if (act === 'copy-json') {
+          copyMcpJsonTemplate();
+        } else if (act === 'copy-ta-json') {
+          copyMcpJsonTemplate();
+        } else if (act === 'copy-ta-path') {
+          const p = m && aiBridge.info.mcp_config_files && aiBridge.info.mcp_config_files['teleagent-mcp.json'];
+          if (p) copyText(p.path, '已复制导入配置文件路径');
+        } else if (act === 'copy-brief') {
+          copyText(buildClientBriefText(clBtn.getAttribute('data-client') || ''), '已复制提问，打开 ' + (clBtn.getAttribute('data-client') || '对应客户端') + ' 粘贴即可');
+        } else if (act === 'launch') {
+          const client = clBtn.getAttribute('data-client');
+          if (aiBridge.status !== 'online') { toast('启动客户端需要先连接本地小助手；你也可以直接双击桌面上的图标打开'); return; }
+          try {
+            const r = await aiBridgeFetch('/api/launch-client', { method: 'POST', body: { client: client }, timeoutMs: 10000 });
+            toast(r && r.message ? r.message : '已发出启动指令');
+          } catch (e) { toast(e.message || '启动失败', 4500); }
+        } else if (act === 'wb-write') {
+          if (aiBridge.status !== 'online') { toast('请先连接本地小助手，再使用一键写入'); return; }
+          try {
+            const r = await aiBridgeFetch('/api/workbuddy-mcp', { method: 'POST', body: {}, timeoutMs: 15000 });
+            openModal({
+              title: '已写入 WorkBuddy 项目级 MCP 配置',
+              html: '<p class="ai-modal-tip">已合并写入（保留你原有的其他 MCP 配置，写前已备份）：</p><pre class="ai-code-box">' + esc(r.path || '') + '</pre>' +
+                '<p class="ai-modal-tip soft">请在 WorkBuddy 里打开本知识库文件夹即可使用；若你的版本不自动加载项目级文件，用「复制 MCP JSON」在设置里粘贴一次即可。此文件已被 .gitignore 忽略，不会上传。</p>',
+              cancelLabel: '知道了', confirmLabel: '',
+            });
+          } catch (e) { toast('写入失败：' + (e.message || ''), 4500); }
+        }
+        return;
+      }
+
+      const pageBtn = t.closest('[data-ai-page-act]');
+      if (!pageBtn) return;
+      const act = pageBtn.getAttribute('data-ai-page-act');
+      if (act === 'toggle-sec') {
+        const sec = pageBtn.getAttribute('data-sec');
+        if (sec === 'conn') aiPageUi.openConn = !aiPageUi.openConn;
+        else aiPageUi.openSync = !aiPageUi.openSync;
+        refreshAiPageDom();
+      } else if (act === 'connect-bridge') {
+        const inp = $('#ai-page-pair-input');
+        const pairVal = inp ? inp.value.trim() : '';
+        await aiBridgeConnect(pairVal, { silent: true, notify: true });
+        refreshAiPageDom();
+        toast(aiBridge.status === 'online' ? '连接成功！本地小助手已就绪' : (aiBridge.status === 'need_pair' ? '配对码不正确，请核对 bat 窗口里的配对码' : '连不上本地小助手，请先双击「启动本地AI助手.bat」'), 4200);
+      } else if (act === 'reconnect') {
+        await aiBridgeConnect(null, { silent: true });
+        refreshAiPageDom();
+      } else if (act === 'sync-dry') {
+        const rep = await runSyncAction('dry-run');
+        if (rep) toast('预览完成：未修改任何文件，结果见下方清单');
+      } else if (act === 'sync-apply') {
+        confirmAndApplySync();
+      } else if (act === 'mount-core-rules') {
+        mountCoreRulesToAi();
+      } else if (act === 'refresh-assets') {
+        try {
+          const a = await aiBridgeFetch('/api/ai-assets', { timeoutMs: 15000 });
+          aiBridge.assets = (a && a.items) || [];
+          const s = $('#ai-lib-slot'); if (s) s.innerHTML = libSlotInnerHtml();
+          const h3 = $('#ai-page-extra-root .ai-lib-head h3');
+          if (h3) h3.textContent = '规则与技能纸片库（' + aiBridge.assets.length + ' 张）';
+          toast('纸片库已刷新（共 ' + aiBridge.assets.length + ' 张）');
+        } catch (e) { toast('刷新失败：' + (e.message || '')); }
+      } else if (act === 'open-sync-folder') {
+        try { await aiBridgeFetch('/api/open-sync-folder', { method: 'POST', body: {}, timeoutMs: 10000 }); toast('已打开本机同步文件夹'); }
+        catch (e) { toast('打开文件夹失败：' + (e.message || '')); }
+      }
+    });
+  }
+
   function viewAi() {
     const base = siteBase();
     const isLocal = isLocalMode();
     const text = String(AI.text || '').replace(/^---\n[\s\S]*?\n---\n/, '');
 
-    let html = '<div class="page-head"><h1>AI 规则</h1><p class="page-sub">所有 AI 共用的一份协作规范：更新了才重读，没更新不动。</p></div>';
+    let html = '<div class="page-head"><h1>AI 工具与规则</h1><p class="page-sub">连接豆包、TeleAgent、WorkBuddy 并同步规则与技能；上方保留原协议交代，协议全文折叠在页面底部。</p></div>';
     html += '<section class="card ai-banner">' +
       '<div class="ai-kv"><span class="ai-version">protocol_version: ' + esc(AI.version) + '</span>' +
       '<span>更新于 ' + esc(AI.updated || '—') + '</span>' +
@@ -2816,6 +4697,7 @@
       '<div class="ai-actions">' +
       '<button type="button" class="btn btn-primary" data-copy-prompt>📋 复制给 AI 的交代（贴进长期指令）</button>' +
       '<button type="button" class="btn" data-copy-protocol>复制协议全文（给不能联网的 AI）</button>' +
+      '<button type="button" class="btn btn-gold" data-open-ai-dock="1">打开 AI 学习搭子对话</button>' +
       '</div>' +
       '<ol class="ai-steps">' +
       '<li>把上面复制的「交代」贴进每个 AI 的长期指令 / 项目规则 / 记忆里（只需一次）。</li>' +
@@ -2827,8 +4709,14 @@
         : '<p class="ai-hint">当前是公网地址，直接复制即可。</p>') +
       '</section>';
 
-    html += '<div class="card ai-box"><details open><summary>协议全文 · AI_PROTOCOL.md</summary>' +
+    html += '<div id="ai-page-extra-root" class="ai-page-extra-root">' + aiPageExtraHtml() + '</div>';
+
+    html += '<div class="card ai-box ai-box-bottom"><details><summary>协议全文 · AI_PROTOCOL.md（点击展开查阅；给 AI 用直接点上方「复制协议全文」更快）</summary>' +
       '<div class="prose" style="margin-top:10px">' + renderMarkdown(text) + '</div></details></div>';
+    setTimeout(() => {
+      bindAiPageStaticInputs();
+      if (aiBridge.status !== 'online' && (Date.now() - aiLastConnectAttempt > 3000)) aiBridgeConnect(null, { silent: true });
+    }, 30);
     return html;
   }
 
@@ -5585,7 +7473,7 @@ function trimMdKeepMath(text, maxLen) {
     if (path === '/review') return '复习计划';
     if (path === '/quest') return '今日闯关';
     if (path === '/growth') return '闯关激励';
-    if (path === '/ai') return 'AI 规则';
+    if (path === '/ai') return 'AI 工具与规则';
     return '未找到';
   }
 
@@ -5995,9 +7883,16 @@ function trimMdKeepMath(text, maxLen) {
       btn.classList.toggle('is-open', open);
       btn.setAttribute('aria-pressed', open ? 'true' : 'false');
     });
-    // 首页拓展资料
+    // 首页三合一折叠（科目 + 拓展资料）
+    $$('.unified-fold-list .ext-topic').forEach((box) => {
+      const btn = $('[data-toggle-ext]', box);
+      if (!btn) return;
+      const k = btn.getAttribute('data-toggle-ext');
+      syncSectionFoldDom(box, !!ui.ext[k], '[data-toggle-ext]');
+    });
     $$('[data-all-ext]').forEach((btn) => {
-      const open = RESOURCES.length > 0 && RESOURCES.every((x) => !!ui.ext[x.id]);
+      const keys = homeFoldKeysInDom();
+      const open = keys.length > 0 && keys.every((k) => !!ui.ext[k]);
       btn.textContent = open ? '全部收起' : '全部展开';
       btn.classList.toggle('is-open', open);
       btn.setAttribute('aria-pressed', open ? 'true' : 'false');
@@ -6699,20 +8594,6 @@ function trimMdKeepMath(text, maxLen) {
       saveFoldSession();
       // 不 return，让下方内部 #/ 链接跳转继续接管
     }
-    const tms = t.closest('[data-toggle-more-subjects]');
-    if (tms) {
-      ui.extMoreOpen = !ui.extMoreOpen;
-      const box = tms.closest('[data-more-subjects]');
-      if (box) {
-        const wrap = $('.fold-wrap', box);
-        const inner = $('.fold-inner', box);
-        if (wrap) wrap.classList.toggle('is-open', !!ui.extMoreOpen);
-        if (inner) { if (ui.extMoreOpen) inner.removeAttribute('inert'); else inner.setAttribute('inert', ''); }
-      }
-      tms.textContent = ui.extMoreOpen ? '收起' : '展开';
-      return;
-    }
-
     const te = t.closest('[data-toggle-ext]');
     if (te) {
       const id = te.getAttribute('data-toggle-ext');
@@ -6725,14 +8606,15 @@ function trimMdKeepMath(text, maxLen) {
     }
     const ae = t.closest('[data-all-ext]');
     if (ae) {
-      const want = !(RESOURCES.length && RESOURCES.every((x) => !!ui.ext[x.id]));
-      let idx = 0;
-      RESOURCES.forEach((x) => {
-        ui.ext[x.id] = want;
-        const el = $('.ext-topic [data-toggle-ext="' + x.id + '"]');
-        const box = el ? el.closest('.ext-topic') : null;
-        if (box) syncSectionFoldDom(box, want, '[data-toggle-ext]', { staggerDelay: idx < 8 ? idx * 25 : 0 });
-        idx++;
+      const keys = homeFoldKeysInDom();
+      const want = !(keys.length && keys.every((k) => !!ui.ext[k]));
+      const boxes = $$('.unified-fold-list .ext-topic');
+      boxes.forEach((box, i) => {
+        const btn = $('[data-toggle-ext]', box);
+        if (!btn) return;
+        const k = btn.getAttribute('data-toggle-ext');
+        ui.ext[k] = want;
+        syncSectionFoldDom(box, want, '[data-toggle-ext]', { staggerDelay: i < 8 ? i * 25 : 0 });
       });
       syncAllFoldButtons();
       saveFoldSession();
@@ -7177,7 +9059,15 @@ function trimMdKeepMath(text, maxLen) {
       const raw = sessionStorage.getItem(FOLD_SESSION_KEY);
       if (!raw) return;
       const o = JSON.parse(raw);
-      if (o.ext) ui.ext = o.ext;
+      if (o.ext && typeof o.ext === 'object') {
+        const nextExt = Object.assign({}, ui.ext);
+        Object.keys(o.ext).forEach((k) => {
+          if (!k || k === 'extMore' || k === 'moreSubjects') return;
+          const nk = (k.indexOf('subj:') === 0 || k.indexOf('ext:') === 0) ? k : ('ext:' + k);
+          nextExt[nk] = !!o.ext[k];
+        });
+        ui.ext = nextExt;
+      }
       if (o.res) ui.res = o.res;
       if (o.weak) ui.weak = o.weak;
       if (o.booksOpen) { ui.books.open = o.booksOpen; ui.books.inited = true; }
@@ -7270,7 +9160,14 @@ function trimMdKeepMath(text, maxLen) {
     inboxList: () => inboxItems().map((x) => Object.assign({}, x)),
     inboxImgUrl: (k) => inboxImgData[k] || '',
     radarFavMap: () => loadRadarFavMap(),
-    mapVisibleIds: (key) => { const out = []; (function w(n) { out.push(n.id); if (n.expanded) (n.children || []).forEach(w); })(buildMapRootByKey(key)); return out; }
+    mapVisibleIds: (key) => { const out = []; (function w(n) { out.push(n.id); if (n.expanded) (n.children || []).forEach(w); })(buildMapRootByKey(key)); return out; },
+    aiCollectContexts: () => aiCollectContexts(),
+    aiBuildSystemAndMessages: (u) => aiBuildSystemAndMessages(u),
+    aiBuildCopyPrompt: (u) => aiBuildCopyPrompt(u),
+    aiBridgeState: () => aiBridge,
+    aiPageUiState: () => aiPageUi,
+    aiSettingsState: () => aiSettings,
+    aiDockState: () => aiDock
   };
 
   function init() {
@@ -7287,6 +9184,7 @@ function trimMdKeepMath(text, maxLen) {
 
     readPersonalOverride();
     loadFoldSession();
+    absorbPairFromUrl();
     applySkin();
     ensureDailyRollover();
     loadLocalPersonalScript().then((loaded) => {
@@ -7319,6 +9217,8 @@ function trimMdKeepMath(text, maxLen) {
       }
     });
 
+    ensureAiDockDom();
+    initAiDockGlobal();
     render({ transition: null, keepScroll: false });
     startBackgroundTimers();
     inboxWarmImages();
