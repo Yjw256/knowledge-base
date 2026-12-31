@@ -1,7 +1,126 @@
 /* 每日科技风向与电子就业雷达（由 tools/publish-radar.py 自动维护，请勿手改） */
 window.KB_RADAR = {
-  "updatedAt": "2026-12-30T23:33:36+08:00",
+  "updatedAt": "2026-12-31T21:22:18+08:00",
   "days": [
+    {
+      "date": "2026-12-31",
+      "issue": 2,
+      "trendTitle": "嵌入式 Linux 驱动/BSP：机器人、智驾的稳健刚需",
+      "trendTip": "岗位门槛高、应届入口少，但能把板子从零点亮、把驱动调通的人，在机器人、智驾和车载光通信里都缺。",
+      "items": [
+        {
+          "tag": "就业风向",
+          "title": "嵌入式 Linux 驱动/BSP：机器人、智驾都在抢的底层岗",
+          "text": "今天换到门槛更高、也更缺人的方向：给 Linux 板子做启动、驱动和板级适配的 BSP 工程师。",
+          "points": [
+            {
+              "k": "① 干什么活",
+              "v": "把 U-Boot、Linux 内核、根文件系统和外设驱动在板子上跑通，配合硬件与 FPGA 做 bring-up，能看原理图、用示波器排故障。"
+            },
+            {
+              "k": "② 企业重点",
+              "v": "12 月 31 日光驰智联招 Linux BSP/驱动，要求 U-Boot/内核/根文件系统并配合 FPGA 迁 IP 驱动；12 月 26 日小鹏招车载 BSP 专家 35k-50k，要求 Linux/QNX、bring-up 和 PCIe/CAN/SPI/I2C；12 月 29 日长沙蓝思智能机器人招无人车嵌入式全栈 50-80 万/年，也要 BSP、STM32、CAN-FD。"
+            },
+            {
+              "k": "③ 风口判断",
+              "v": "机器人和智驾在扩，属上升中的刚需；但上述岗位普遍要 3-10 年经验，应届直接入口少，是“门槛高、替代慢”的赛道（趋势判断，依据上述招聘）。"
+            },
+            {
+              "k": "④ 对你的建议",
+              "v": "先补嵌入式 Linux 驱动：用一块 Linux 板把 U-Boot→内核→设备树→根文件系统跑通，再写一个 I2C/SPI 传感器驱动，做成能讲清的项目；考研可关注嵌入式 Linux、机器人控制或车载电子。"
+            }
+          ],
+          "urls": [
+            {
+              "label": "光驰智联 Linux BSP/驱动岗",
+              "url": "https://m.zhipin.com/job_detail/792d834794bc65fa0nN80tm5ElZW.html"
+            },
+            {
+              "label": "小鹏车载 BSP 专家岗",
+              "url": "https://www.jrzp.com/job743629718.shtml"
+            },
+            {
+              "label": "蓝思智能机器人嵌入式全栈岗",
+              "url": "http://www.quanzhi.com/job/6abc5d57c5a9095338b615e2"
+            }
+          ]
+        },
+        {
+          "tag": "AI 前沿",
+          "title": "阿里发布 Qwen-Audio-4：能边听边说、边聊边办",
+          "text": "12 月 30 日阿里发布 Qwen-Audio-4 系列：Live 是全双工实时语音模型（能边听边说、边聊边办），支持用户打断和前后台任务协同；ASR 支持 153 种语言并实时区分说话人；TTS 支持 138 种语言和 24 种方言，官方称语音合成与声音复刻在 Artificial Analysis 榜全球第一。部分后训练在平头哥真武 810 芯片上完成，三款 API 均已上线。你可以拿它做智能座舱、语音机器人或课设里的语音交互，不用自己训模型。",
+          "points": [],
+          "urls": [
+            {
+              "label": "阿里云百炼模型更新记录",
+              "url": "https://help.aliyun.com/zh/model-studio/newly-released-models"
+            },
+            {
+              "label": "上海证券报报道",
+              "url": "http://www.cnstock.com/commonDetail/849657?commTag=true"
+            },
+            {
+              "label": "千问官方微博",
+              "url": "https://m.weibo.cn/detail/5382141227836977"
+            }
+          ]
+        },
+        {
+          "tag": "电子芯片",
+          "title": "恩智浦 MCX E32：双核 Cortex-M7 的 5V 工业 MCU",
+          "text": "12 月 30 日恩智浦推出 MCX E32 系列 5V MCU：双核 Cortex-M7 160MHz，4MB Flash/512KB SRAM 带 ECC，6 路 CAN FD，支持 TSN 的百兆以太网，集成电源转换与电机控制，-40～135°C、10 年寿命预期，SIL 2 安全认证推进中。配套 FRDM-MCXE32B 开发板，主攻工业自动化、机器人、储能和安全家电。信号是：MCU 正从简单控制转向单芯片整合电机、实时通信和功能安全。",
+          "points": [],
+          "urls": [
+            {
+              "label": "EEWorld 报道",
+              "url": "https://m.eeworld.com.cn/ic_article/2/743133.html"
+            },
+            {
+              "label": "中电网报道",
+              "url": "https://m.eccn.com/consultation/design/2026123012083937.html"
+            }
+          ]
+        },
+        {
+          "tag": "GitHub 飙升",
+          "title": "MinerU：把 PDF/Office 变成大模型能读的 Markdown",
+          "text": "今天 GitHub 日榜上的 opendatalab/MinerU 已约 9 万星、单日涨约 970 星。它是 Python 开源文档解析工具，把 PDF、扫描件、Office、WPS、EPUB 等转成 Markdown 或结构化 JSON，能保留表格、公式、图片和页码；4.5 版基础模型约 400MB，本地 CPU 也能跑，复杂版式、歪斜拍照和长文档处理更稳。你那些教材、试卷、讲义 PDF 可以先用它转成 Markdown 再入库，比手抄快得多，也能当课设里的文档预处理模块。",
+          "points": [],
+          "urls": [
+            {
+              "label": "MinerU GitHub 仓库",
+              "url": "https://github.com/opendatalab/MinerU"
+            },
+            {
+              "label": "GitHub Trending 日榜",
+              "url": "https://github.com/trending?since=daily"
+            }
+          ]
+        },
+        {
+          "tag": "硬核科学",
+          "title": "6 纳米磷化铌纳米带：线越细，反而越导电",
+          "text": "Nature 11 月 26 日发表了斯坦福团队的磷化铌纳米带研究，12 月 30 日 DeepTech 做了详细解读：他们把磷化铌切成宽约 6 纳米、厚约 1.5 纳米的纳米带，室温电阻率约 18 微欧·厘米，低于同尺寸的铜、钌、钴等传统金属，而且宽度越细电阻率越低；击穿电流密度超过 400 兆安/平方厘米。这对被铜互连限制的先进芯片很有想象空间，但目前还在实验室阶段，导电机理和量产可行性仍待验证。",
+          "points": [],
+          "urls": [
+            {
+              "label": "Nature 论文 PDF",
+              "url": "https://poplab.stanford.edu/pdfs/Su-NbPnanoribbons-nat26.pdf"
+            },
+            {
+              "label": "论文 DOI",
+              "url": "https://doi.org/10.1038/s41586-026-11288-8"
+            },
+            {
+              "label": "DeepTech 解读",
+              "url": "https://www.sohu.com/a/1121976735_354973"
+            }
+          ]
+        }
+      ],
+      "verified": "上述内容来自 12 月 26—31 日 BOSS 直聘、今日招聘和全职招聘网的岗位页面，阿里云百炼与上海证券报，EEWorld/中电网，GitHub 官方 Trending 与 MinerU 仓库，以及 Nature 论文和 DeepTech 报道；链接见各条。",
+      "pending": "就业风口判断、企业对 BSP 人才的长期需求属于基于招聘信息的趋势判断；Qwen-Audio-4 的榜单名次和语言数为厂商口径，实际体验待验证；恩智浦 MCX E32 的 SIL 2 认证仍在推进；磷化铌纳米带的导电机理和量产可行性仍待更多研究；MinerU 的解析效果受文档质量影响。"
+    },
     {
       "date": "2026-12-30",
       "issue": 1,
