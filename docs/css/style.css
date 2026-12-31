@@ -3289,3 +3289,78 @@ html.theme-kraft .hero-journal { background: linear-gradient(140deg, #f8ecd5, #e
   .subj-fold-top { flex-direction: column; align-items: flex-start; gap: 8px; }
   .ai-cf-tip { font-size: 11.5px; }
 }
+
+/* 首页知识库三级目录（科目/拓展资料 → 章节/分支 → 学习卡片/资料） */
+.ext-branch-item { display: flex; flex-direction: column; min-width: 0; }
+.ext-branch-row { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.ext-branch-toggle {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border-radius: 13px;
+  border: 1px solid rgba(211, 190, 163, .8);
+  background: rgba(255, 253, 248, .88);
+  box-shadow: 0 2px 0 rgba(190, 160, 122, .2), inset 0 1px 0 #fff;
+  color: inherit; font-family: inherit; text-align: left; cursor: pointer;
+  transition: transform .14s ease, border-color .14s ease, background .14s ease;
+}
+.ext-branch-toggle:hover { border-color: var(--sub-color, var(--caramel)); background: #fffdf7; }
+.ext-branch-item.is-open > .ext-branch-row > .ext-branch-toggle { border-color: var(--sub-color, var(--caramel)); background: #fffdf7; }
+.ext-branch-toggle .ext-branch-dot { flex: 0 0 auto; display: inline-block; transition: transform .2s ease; }
+.ext-branch-toggle[aria-expanded="true"] .ext-branch-dot { transform: rotate(90deg); }
+.ext-branch-toggle .collapse-pill { min-height: 30px; padding: 3px 11px; font-size: 12.5px; }
+.ext-branch-go {
+  flex: 0 0 auto; align-self: center; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 38px; padding: 6px 13px; border-radius: 999px;
+  border: 1px solid rgba(184, 132, 72, .55); background: #fffaf0;
+  color: var(--sub-color, var(--caramel-dark)); font-size: 13.5px; font-weight: 700;
+  text-decoration: none; white-space: nowrap;
+  transition: background .14s ease, transform .14s ease;
+}
+.ext-branch-go:hover { background: #f8e9ce; transform: translateY(-1px); }
+.ext-lv3-pad { padding: 8px 0 2px; }
+.ext-leaf-list {
+  margin-left: 16px; padding-left: 14px; border-left: 1px dashed rgba(196, 156, 108, .55);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.ext-leaf {
+  display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 11px;
+  border: 1px solid rgba(214, 190, 155, .5); background: rgba(255, 255, 255, .62);
+  color: inherit; text-decoration: none;
+  transition: background .14s ease, border-color .14s ease, transform .14s ease;
+}
+.ext-leaf:hover { background: #fffdf8; border-color: var(--sub-color, var(--caramel)); transform: translateX(2px); }
+.ext-leaf-kind {
+  flex: 0 0 auto; display: inline-block; margin-top: 1px; padding: 1px 7px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 700; line-height: 1.6; white-space: nowrap;
+  background: #f6ead3; color: #7a4d20; border: 1px solid rgba(201, 151, 86, .45);
+}
+.ext-leaf-kind.t-q { background: #f9e0db; color: #9b3f36; border-color: #e0a59d; }
+.ext-leaf-kind.t-k { background: #e2efe7; color: #2f6654; border-color: #9dbfb1; }
+.ext-leaf-kind.t-n { background: #e5edf4; color: #395c77; border-color: #a7bfd3; }
+.ext-leaf-kind.t-e, .ext-leaf-kind.t-p { background: #f3e6f3; color: #6f4f7a; border-color: #c9afd0; }
+.ext-leaf-kind.k-gallery { background: #e8edf8; color: #3d5485; border-color: #b3c1e0; }
+.ext-leaf-kind.k-pdf { background: #fae3d8; color: #8f452d; border-color: #dfb09c; }
+.ext-leaf-kind.k-word { background: #deedf9; color: #25577f; border-color: #a3c4df; }
+.ext-leaf-kind.k-text, .ext-leaf-kind.k-note { background: #e6f1e5; color: #3f6342; border-color: #abc6ad; }
+.ext-leaf-kind.k-wordpair { background: #f6e9d2; color: #7c5323; border-color: #d6b385; }
+.ext-leaf-kind.k-entry { background: #e2efe7; color: #2f6654; border-color: #9dbfb1; }
+.ext-leaf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.45; }
+.ext-leaf-main b { font-size: 14px; font-weight: 650; color: #3b2d22; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ext-leaf-main small { font-size: 12.5px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ext-leaf-go { flex: 0 0 auto; align-self: center; font-size: 12.5px; font-weight: 650; color: var(--sub-color, var(--caramel-dark)); white-space: nowrap; }
+.ext-leaf-more { background: rgba(252, 244, 225, .7); border-style: dashed; }
+@media (max-width: 640px) {
+  .ext-branch-row { flex-wrap: nowrap; gap: 6px; }
+  .ext-branch-toggle { flex: 1 1 0; padding: 8px 9px; gap: 6px; flex-wrap: nowrap; }
+  .ext-branch-toggle .ext-branch-dot { font-size: 12px; }
+  .ext-branch-toggle .ext-branch-main b { font-size: 14.5px; }
+  .ext-branch-toggle .ext-branch-main small { font-size: 11.5px; }
+  .ext-branch-toggle .collapse-pill { min-height: 26px; padding: 2px 8px; font-size: 11.5px; }
+  .ext-branch-go { margin-left: 0; min-height: 32px; padding: 4px 10px; font-size: 12px; }
+  .ext-lv3-pad { padding-top: 6px; }
+  .ext-leaf-list { margin-left: 7px; padding-left: 10px; gap: 5px; }
+  .ext-leaf { padding: 7px 8px; gap: 6px; }
+  .ext-leaf-kind { font-size: 11px; padding: 1px 6px; }
+  .ext-leaf-main b { font-size: 13.5px; }
+  .ext-leaf-main small { font-size: 12px; }
+  .ext-leaf-go { font-size: 11.5px; }
+}

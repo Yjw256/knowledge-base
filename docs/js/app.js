@@ -28,6 +28,7 @@
   const ui = {
     weak: {},
     ext: {},
+    extSub: {},
     books: { inited: false, open: {} },
     res: {},
     map: {
@@ -520,7 +521,42 @@
     return { branches: branches.length, items: items };
   }
 
-  /* ---------------- 首页三合一折叠：主科目 + 更多科目与方向 + 拓展资料 ---------------- */
+  /* ---------------- 首页三合一折叠：知识库（主科目 + 更多科目与方向 + 拓展资料） ---------------- */
+  function entryLeafHtml(e) {
+    const tp = e.type || '学习卡片';
+    return '<a class="ext-leaf" href="#/entry/' + encodeURIComponent(e.id) + '">' +
+      '<span class="ext-leaf-kind t-' + typeClass(e.type) + '">' + esc(tp) + '</span>' +
+      '<span class="ext-leaf-main"><b>' + esc(e.title || '') + '</b>' + (e.date ? '<small>' + esc(e.date) + '</small>' : '') + '</span>' +
+      '<span class="ext-leaf-go">打开 →</span></a>';
+  }
+
+  function chapterBranchHtml(g, x) {
+    const key = 'subj:' + g.subject + '::' + x.ch;
+    const open = !!ui.extSub[key];
+    const shown = x.entries.slice(0, 24);
+    let leaves = shown.map((e) => entryLeafHtml(e)).join('');
+    if (x.n > shown.length) {
+      leaves += '<a class="ext-leaf ext-leaf-more" href="' + hashWith('/entries', { subject: g.subject, chapter: x.ch }) + '">' +
+        '<span class="ext-leaf-kind">更多</span><span class="ext-leaf-main"><b>还有 ' + (x.n - shown.length) + ' 张学习卡片，去列表页查看</b></span>' +
+        '<span class="ext-leaf-go">查看 →</span></a>';
+    }
+    if (!leaves) leaves = '<div class="empty-inline">这个章节暂时没有学习卡片。</div>';
+    return '<div class="ext-branch-item' + (open ? ' is-open' : '') + '" data-sub-key="' + esc(key) + '">' +
+      '<div class="ext-branch-row">' +
+        '<button type="button" class="ext-branch-toggle" data-toggle-sub="' + esc(key) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+          '<span class="ext-branch-dot" aria-hidden="true">▸</span>' +
+          '<span class="ext-branch-main"><b>' + esc(x.ch) + '</b><small>' + esc(g.meta.title) + ' · 章节学习卡片</small></span>' +
+          '<span class="ext-branch-count">' + x.n + ' 张</span>' +
+          '<span class="collapse-pill' + (open ? ' is-open' : '') + '" data-open-text="收起 −" data-close-text="展开 +">' + (open ? '收起 −' : '展开 +') + '</span>' +
+        '</button>' +
+        '<a class="ext-branch-go" href="' + hashWith('/entries', { subject: g.subject, chapter: x.ch }) + '">查看 →</a>' +
+      '</div>' +
+      '<div class="fold-wrap' + (open ? ' is-open' : '') + '"><div class="fold-inner"' + (open ? '' : ' inert') + '><div class="fold-pad ext-lv3-pad">' +
+        '<div class="ext-leaf-list">' + leaves + '</div>' +
+      '</div></div></div>' +
+    '</div>';
+  }
+
   function subjectBranchesHtml(g) {
     let h = '<div class="ext-branches"><div class="subj-fold-top">' +
       '<a class="subj-all-link" href="' + hashWith('/entries', { subject: g.subject }) + '">查看全部学习卡片 →</a>' +
@@ -529,15 +565,14 @@
       '</span></div>';
 
     const chs = chaptersForSubject(g.subject)
-      .map((ch) => ({ ch: ch, n: g.entries.filter((e) => chapterMatches(e.chapter, ch)).length }))
+      .map((ch) => {
+        const entries = g.entries.filter((e) => chapterMatches(e.chapter, ch)).slice()
+          .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.id).localeCompare(String(a.id)));
+        return { ch: ch, n: entries.length, entries: entries };
+      })
       .filter((x) => x.n > 0);
 
-    chs.slice(0, 10).forEach((x) => {
-      h += '<a class="ext-branch" href="' + hashWith('/entries', { subject: g.subject, chapter: x.ch }) + '">' +
-        '<span class="ext-branch-dot" aria-hidden="true">▸</span>' +
-        '<span class="ext-branch-main"><b>' + esc(x.ch) + '</b><small>' + esc(g.meta.title) + ' · 章节学习卡片</small></span>' +
-        '<span class="ext-branch-count">' + x.n + ' 张</span><span class="ext-branch-go">查看 →</span></a>';
-    });
+    chs.slice(0, 10).forEach((x) => { h += chapterBranchHtml(g, x); });
     if (chs.length > 10) {
       const rest = chs.length - 10;
       h += '<a class="ext-branch subj-more-branch" href="' + hashWith('/entries', { subject: g.subject }) + '">' +
@@ -545,22 +580,76 @@
         '<span class="ext-branch-main"><b>还有 ' + rest + ' 个章节，去列表页按章节筛选</b><small>列表页顶部「章节」下拉框可任选后续章节</small></span>' +
         '<span class="ext-branch-go">去筛选 →</span></a>';
     }
-    if (chs.length <= 3) {
-      const recent = g.entries.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.id).localeCompare(String(a.id))).slice(0, 4);
-      if (recent.length) {
-        h += '<div class="subj-mini-cap">本科目最近学习卡片</div>';
-        recent.forEach((e) => {
-          h += '<a class="ext-branch subj-entry-branch" href="#/entry/' + encodeURIComponent(e.id) + '">' +
-            '<span class="ext-branch-dot" aria-hidden="true">✎</span>' +
-            '<span class="ext-branch-main"><b>' + esc(e.title) + '</b><small>' + esc(e.type || '') + (e.date ? ' · ' + esc(e.date) : '') + '</small></span>' +
-            '<span class="ext-branch-go">翻开 →</span></a>';
-        });
-      } else {
-        h += '<div class="empty-inline">这一科还没有可显示的分支，点上方「查看全部学习卡片」直接浏览。</div>';
-      }
+    if (!chs.length) {
+      h += '<div class="empty-inline">这一科还没有可显示的分支，点上方「查看全部学习卡片」直接浏览。</div>';
     }
     h += '</div>';
     return h;
+  }
+
+  function resourceLeafHref(topic, branch, item) {
+    const topicId = topic.id;
+    const branchId = branch.id || '';
+    const fallback = hashWith('/resources', { topic: topicId, branch: branchId });
+    if (item.kind === 'entry') return '#/entry/' + encodeURIComponent(item.entryId || '');
+    if (item.kind === 'gallery') return hashWith('/gallery', { topic: topicId, item: item.id, branch: branchId });
+    if (item.kind === 'text' || item.kind === 'note') return hashWith('/resources', { topic: topicId, read: item.id, branch: branchId });
+    if (isLocalMode()) {
+      if (item.kind === 'wordpair') {
+        if (item.studentKey) return wpsHref(item.studentKey);
+        if (item.teacherKey) return wpsHref(item.teacherKey);
+      }
+      if (item.key) return wpsHref(item.key);
+      if (item.previewUrl) return encodeBookPath(item.previewUrl);
+    }
+    return fallback;
+  }
+
+  function resourceLeafHtml(topic, branch, item) {
+    const kind = KIND_LABEL[item.kind] || '资料';
+    const bits = [];
+    if (item.pages) bits.push(item.pages + ' 页');
+    else if (item.sizeKB) bits.push(fmtSize(item.sizeKB));
+    if (item.note) {
+      const note = String(item.note).replace(/\s+/g, ' ').trim();
+      if (note) bits.push(note.length > 46 ? note.slice(0, 46) + '…' : note);
+    }
+    return '<a class="ext-leaf" href="' + esc(resourceLeafHref(topic, branch, item)) + '">' +
+      '<span class="ext-leaf-kind k-' + esc(item.kind || 'file') + '">' + esc(kind) + '</span>' +
+      '<span class="ext-leaf-main"><b>' + esc(item.title || '') + '</b>' + (bits.length ? '<small>' + esc(bits.join(' · ')) + '</small>' : '') + '</span>' +
+      '<span class="ext-leaf-go">' + (item.kind === 'entry' ? '打开 →' : '查看 →') + '</span></a>';
+  }
+
+  function resourceBranchesHtml(t) {
+    const branches = t.branches || [];
+    if (!branches.length) return '<div class="ext-branches"><div class="empty-inline">这个主题还没有资料分支。</div></div>';
+    return '<div class="ext-branches">' + branches.map((b) => {
+      const key = 'ext:' + t.id + '::' + b.id;
+      const open = !!ui.extSub[key];
+      const items = b.items || [];
+      const shown = items.slice(0, 30);
+      let leaves = shown.map((it) => resourceLeafHtml(t, b, it)).join('');
+      if (items.length > shown.length) {
+        leaves += '<a class="ext-leaf ext-leaf-more" href="' + esc(hashWith('/resources', { topic: t.id, branch: b.id })) + '">' +
+          '<span class="ext-leaf-kind">更多</span><span class="ext-leaf-main"><b>还有 ' + (items.length - shown.length) + ' 份资料，去分支页查看</b></span>' +
+          '<span class="ext-leaf-go">查看 →</span></a>';
+      }
+      if (!leaves) leaves = '<div class="empty-inline">这个分支暂时没有资料。</div>';
+      return '<div class="ext-branch-item' + (open ? ' is-open' : '') + '" data-sub-key="' + esc(key) + '">' +
+        '<div class="ext-branch-row">' +
+          '<button type="button" class="ext-branch-toggle" data-toggle-sub="' + esc(key) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+            '<span class="ext-branch-dot" aria-hidden="true">▸</span>' +
+            '<span class="ext-branch-main"><b>' + esc(b.name) + '</b>' + (b.desc ? '<small>' + esc(b.desc) + '</small>' : '') + '</span>' +
+            '<span class="ext-branch-count">' + items.length + ' 份</span>' +
+            '<span class="collapse-pill' + (open ? ' is-open' : '') + '" data-open-text="收起 −" data-close-text="展开 +">' + (open ? '收起 −' : '展开 +') + '</span>' +
+          '</button>' +
+          '<a class="ext-branch-go" href="' + esc(hashWith('/resources', { topic: t.id, branch: b.id })) + '">查看 →</a>' +
+        '</div>' +
+        '<div class="fold-wrap' + (open ? ' is-open' : '') + '"><div class="fold-inner"' + (open ? '' : ' inert') + '><div class="fold-pad ext-lv3-pad">' +
+          '<div class="ext-leaf-list">' + leaves + '</div>' +
+        '</div></div></div>' +
+      '</div>';
+    }).join('') + '</div>';
   }
 
   function homeFoldTopicDefs(groups) {
@@ -590,13 +679,7 @@
         stamp: t.stamp || t.name.slice(0, 1),
         title: t.name, subtitle: t.subtitle || '',
         metaText: c.branches + ' 个分支 · ' + c.items + ' 份资料',
-        inner: '<div class="ext-branches">' + (t.branches || []).map((b) => {
-          const n = (b.items || []).length;
-          return '<a class="ext-branch" href="' + hashWith('/resources', { topic: t.id, branch: b.id }) + '">' +
-            '<span class="ext-branch-dot" aria-hidden="true">▸</span>' +
-            '<span class="ext-branch-main"><b>' + esc(b.name) + '</b><small>' + esc(b.desc || '') + '</small></span>' +
-            '<span class="ext-branch-count">' + n + ' 份</span><span class="ext-branch-go">查看 →</span></a>';
-        }).join('') + '</div>',
+        inner: resourceBranchesHtml(t),
       });
     });
     return list;
@@ -605,11 +688,11 @@
   function unifiedSubjectsExtHtml(groups) {
     const defs = homeFoldTopicDefs(groups);
     const allOpen = defs.length > 0 && defs.every((d) => !!ui.ext[d.key]);
-    let html = '<section class="section"><div class="section-head ext-head"><div><h2>科目与拓展资料</h2>' +
-      '<p class="section-desc">主科目、其他方向与拓展资料都在这一处，点开一行逐级查看；支持全部展开与收起</p></div>' +
+    let html = '<section class="section"><div class="section-head ext-head"><div><h2>知识库</h2>' +
+      '<p class="section-desc">科目、方向与拓展资料统一收在这里：点开逐级展开（科目 → 章节 / 分支 → 卡片 / 资料），也可以点右侧「查看 →」直接跳转</p></div>' +
       '<button type="button" class="collapse-all-btn" data-all-ext="1" aria-pressed="' + (allOpen ? 'true' : 'false') + '">' + (allOpen ? '全部收起' : '全部展开') + '</button></div>';
     if (!defs.length) {
-      return html + '<div class="empty">还没有学习卡片或拓展资料。把题目或笔记发给我，或按 AI_PROTOCOL.md 在 content 下新建 .md 文件。</div></section>';
+      return html + '<div class="empty">知识库里还没有学习卡片或拓展资料。把题目或笔记发给我，或按 AI_PROTOCOL.md 在 content 下新建 .md 文件。</div></section>';
     }
     html += '<div class="ext-list unified-fold-list" data-unified-fold-list="1">';
     defs.forEach((d) => {
@@ -7890,6 +7973,12 @@ function trimMdKeepMath(text, maxLen) {
       const k = btn.getAttribute('data-toggle-ext');
       syncSectionFoldDom(box, !!ui.ext[k], '[data-toggle-ext]');
     });
+    $$('.unified-fold-list .ext-branch-item').forEach((box) => {
+      const btn = $('[data-toggle-sub]', box);
+      if (!btn) return;
+      const k = btn.getAttribute('data-toggle-sub');
+      syncSectionFoldDom(box, !!ui.extSub[k], '[data-toggle-sub]');
+    });
     $$('[data-all-ext]').forEach((btn) => {
       const keys = homeFoldKeysInDom();
       const open = keys.length > 0 && keys.every((k) => !!ui.ext[k]);
@@ -8604,6 +8693,16 @@ function trimMdKeepMath(text, maxLen) {
       saveFoldSession();
       return;
     }
+    const ts = t.closest('[data-toggle-sub]');
+    if (ts) {
+      const id = ts.getAttribute('data-toggle-sub');
+      if (!id) return;
+      ui.extSub[id] = !ui.extSub[id];
+      const box = ts.closest('.ext-branch-item');
+      if (box) syncSectionFoldDom(box, !!ui.extSub[id], '[data-toggle-sub]');
+      saveFoldSession();
+      return;
+    }
     const ae = t.closest('[data-all-ext]');
     if (ae) {
       const keys = homeFoldKeysInDom();
@@ -9068,6 +9167,11 @@ function trimMdKeepMath(text, maxLen) {
         });
         ui.ext = nextExt;
       }
+      if (o.extSub && typeof o.extSub === 'object') {
+        const nextSub = Object.assign({}, ui.extSub);
+        Object.keys(o.extSub).forEach((k) => { if (k) nextSub[k] = !!o.extSub[k]; });
+        ui.extSub = nextSub;
+      }
       if (o.res) ui.res = o.res;
       if (o.weak) ui.weak = o.weak;
       if (o.booksOpen) { ui.books.open = o.booksOpen; ui.books.inited = true; }
@@ -9078,7 +9182,7 @@ function trimMdKeepMath(text, maxLen) {
   function saveFoldSession() {
     try {
       sessionStorage.setItem(FOLD_SESSION_KEY, JSON.stringify({
-        ext: ui.ext, res: ui.res, weak: ui.weak, booksOpen: ui.books.open, growthFold: ui.growthFold
+        ext: ui.ext, extSub: ui.extSub, res: ui.res, weak: ui.weak, booksOpen: ui.books.open, growthFold: ui.growthFold
       }));
     } catch (e) { /* ignore */ }
   }

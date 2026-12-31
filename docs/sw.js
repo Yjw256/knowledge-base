@@ -1,6 +1,6 @@
 /* 我的知识库 · Service Worker
    策略：网络优先（联网时永远拿最新内容）→ 失败回退本地缓存（离线可看） */
-const CACHE = 'kb-cache-v12';
+const CACHE = 'kb-cache-v13';
 const CORE = [
   './', './index.html', './css/style.css', './js/app.js',
   './data/entries.js', './data/books.js', './data/files.js', './data/resources.js', './data/radar.js', './data/ai.js',
