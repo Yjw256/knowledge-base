@@ -29,3 +29,6 @@ tools/ai-local-config.json
 tools/mcp-local-config.json
 __pycache__/
 *.pyc
+
+# 本地自托管服务运行时文件（PID / 日志）
+.local-site/

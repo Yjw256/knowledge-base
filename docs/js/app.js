@@ -2468,7 +2468,7 @@
   }
 
   /* ---------------- WPS 本地打开 ---------------- */
-  const isLocalMode = () => location.protocol === 'file:';
+  const isLocalMode = () => location.protocol === 'file:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost' || location.hostname === '[::1]';
 
   function wpsHref(token) {
     try {
@@ -2506,9 +2506,9 @@
 
     let html = '<div class="page-head"><h1>电子书库</h1><p class="page-sub">共 ' + BOOKS.length + ' 份资料（PDF / PPT / Word）· 按 ' + subjects.length + ' 个科目分书架收纳 · 本地默认用 WPS 打开。点每行右侧「✎ 带读提问」一键复制讲书指令，填上页码发给 AI 就能带你精读</p></div>';
     if (isLocal) {
-      html += '<div class="book-tip">📂 当前是<b>本地打开</b>：点「WPS 打开」会直接调用本机 WPS（第一次浏览器会问「是否打开 WPS Office」，点允许即可）；旁边小按钮可临时用浏览器打开。若没反应，先双击一次 <code>打开本地版知识库.bat</code> 注册协议。</div>';
+      html += '<div class="book-tip">📂 当前是<b>本地版</b>（<code>http://127.0.0.1:8080/</code>）：点「WPS 打开」会直接调用本机 WPS（第一次浏览器会问「是否打开 WPS Office」，点允许即可）；旁边小按钮可临时用浏览器打开。若没反应，先双击一次 <code>启动本地知识库.bat</code> 注册协议。</div>';
     } else {
-      html += '<div class="book-tip offline">🌐 当前是<b>在线访问</b>（GitHub Pages）：PDF 原件都在你电脑本地、没有上传 GitHub，在线只显示书名与分类。要用 WPS 打开，请在电脑上双击知识库文件夹根目录的 <code>打开本地版知识库.bat</code>（或直接双击 <code>docs\\index.html</code>）。</div>';
+      html += '<div class="book-tip offline">🌐 当前是<b>在线访问</b>（GitHub Pages）：PDF 原件都在你电脑本地、没有上传 GitHub，在线只显示书名与分类。要用 WPS 打开，请在电脑上双击知识库文件夹根目录的 <code>启动本地知识库.bat</code>（打开 http://127.0.0.1:8080/）。</div>';
     }
 
     html += '<form class="book-tools" data-route-form="q">' +
@@ -2693,7 +2693,7 @@
     if (isLocal) {
       html += '<div class="book-tip">📂 当前是<b>本地打开</b>：PDF / Word 点按钮默认调用本机 WPS（第一次浏览器会问是否打开 WPS Office，点允许即可）；图片卷、文本和笔记可直接在网页看。</div>';
     } else {
-      html += '<div class="book-tip offline">🌐 当前是<b>在线访问</b>：图片卷、文本试卷和站内笔记可直接在线看；PDF / Word 原件只在你电脑本地，在线会标为「仅本机」。要打开请用本地版 <code>打开本地版知识库.bat</code>。</div>';
+      html += '<div class="book-tip offline">🌐 当前是<b>在线访问</b>：图片卷、文本试卷和站内笔记可直接在线看；PDF / Word 原件只在你电脑本地，在线会标为「仅本机」。要打开请用本地版 <code>启动本地知识库.bat</code>。</div>';
     }
 
     const allOpen = branches.length > 0 && branches.every((b, bi) => resCurrentOpen(topic, b, bi, branchParam));
@@ -4645,7 +4645,7 @@
   }
 
   function buildClientBriefText(clientName) {
-    const pubBase = 'https://yjw256.github.io/knowledge-base/';
+    const pubBase = siteBase();
     const ctxs = aiCollectContexts();
     const lines = [
       '我的个人知识库网站：' + pubBase,
@@ -4788,7 +4788,7 @@
       '<li>规则有改动时，把 <span class="ai-url">protocol_version</span> 加 1；AI 下次自动发现。</li>' +
       '</ol>' +
       (isLocal
-        ? '<p class="ai-hint">⚠️ 你现在是本地打开，复制的地址是本机路径，网页版 AI 打不开。把网站发布到 GitHub Pages 后，在网址上打开本页再点复制，就是公网地址了；能读本机文件的本地 AI 用本地路径即可。</p>'
+        ? '<p class="ai-hint">⚠️ 你现在是本地版（<code>http://127.0.0.1:8080/</code>），外部网页版 AI 打不开这个本机地址；能读本机文件或已连接本地 MCP 的 AI 可以直接用。若以后要发给公网 AI，需要另外发布到公网。</p>'
         : '<p class="ai-hint">当前是公网地址，直接复制即可。</p>') +
       '</section>';
 
@@ -4818,7 +4818,7 @@
 
   /* ---------------- 本地个人信息（绝不上传 GitHub） ---------------- */
   function isLocalPersonalEnv() {
-    return location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.hostname === '[::1]';
+    return isLocalMode();
   }
 
   let personalOverride = null;
@@ -7342,7 +7342,7 @@ function trimMdKeepMath(text, maxLen) {
       '</form>' +
       '<p class="privacy-explain">说明：这里修改的姓名学号只写入浏览器 localStorage，绝不改写磁盘上的公开文件；本机默认配置存在 tools/local-personal.json 并已被 .gitignore 忽略。卡片里含占位符的行在本地有信息时显示「实验人：…」，线上没有本地信息时整行自动删除。</p>' +
       '<h4>💾 学习存档导出 / 导入（换电脑、换浏览器或本地↔线上同步进度）</h4>' +
-      '<p class="privacy-explain">本地 <code>file://</code> 打开的网页与线上 GitHub Pages 网页的浏览器存储是互相分开的。换地方学习时，在这边「导出学习存档」把 .json 文件拷过去（比如放到 D 盘备份文件夹），在那边点「导入学习存档」即可同步积分、火苗、复习进度、心愿战利品、押金账本和皮肤设置。导入前会自动备份当前存档，导错也能一键回滚。</p>' +
+      '<p class="privacy-explain">本地 <code>http://127.0.0.1:8080/</code> 与线上 GitHub Pages、以及旧的 <code>file://</code> 打开方式，浏览器存储是互相分开的。换地址后，先在旧站点点「导出学习存档」把 .json 文件保存到电脑，再到本地版点「导入学习存档」即可同步积分、火苗、复习进度、心愿战利品、押金账本、皮肤设置和风向雷达打卡记录；导入前会自动备份当前存档，导错也能一键回滚。</p>' +
       '<div class="row-actions">' +
         '<button type="button" class="btn btn-primary" data-export-archive="1">导出学习存档 (.json)</button>' +
         '<button type="button" class="btn btn-gold" data-trigger-import-archive="1">导入学习存档</button>' +
@@ -8600,7 +8600,7 @@ function trimMdKeepMath(text, maxLen) {
 
     const localBook = t.closest('[data-local-book]');
     if (localBook) {
-      toast('这份 PDF / Word 原件在你电脑本地（没上传 GitHub）：请在电脑上双击「打开本地版知识库.bat」或 docs/index.html，再点 WPS 打开', 5200);
+      toast('这份 PDF / Word 原件在你电脑本地（没上传 GitHub）：请双击「启动本地知识库.bat」打开 http://127.0.0.1:8080/，再点 WPS 打开', 5200);
       return;
     }
 
