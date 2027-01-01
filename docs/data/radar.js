@@ -1,7 +1,122 @@
 /* 每日科技风向与电子就业雷达（由 tools/publish-radar.py 自动维护，请勿手改） */
 window.KB_RADAR = {
-  "updatedAt": "2026-12-31T21:22:18+08:00",
+  "updatedAt": "2027-01-01T21:21:08+08:00",
   "days": [
+    {
+      "date": "2027-01-01",
+      "issue": 3,
+      "trendTitle": "STM32 与物联网：入口多、稳刚需，往上走靠 RTOS 和电机控制",
+      "trendTip": "应届 5k-7k 的入口岗仍在招，但 12k 以上普遍要求 FreeRTOS、CAN/485 和伺服电机调试。",
+      "items": [
+        {
+          "tag": "就业风向",
+          "title": "单片机/STM32 与物联网：入口最多，往上走靠 RTOS 和电机控制",
+          "text": "今天换到入口最多的方向：单片机/STM32 与物联网。岗位多、门槛相对低，但薪资分层很明显。",
+          "points": [
+            {
+              "k": "① 干什么活",
+              "v": "用 C 语言在 STM32/51 上写裸机或 RTOS（实时操作系统）程序，配置串口、I2C、SPI、ADC、PWM，调传感器、电机和通信模块，配合硬件做整机联调与量产。"
+            },
+            {
+              "k": "② 企业重点",
+              "v": "1 月 1 日宁波弋山微电子招嵌入式单片机工程师 12k-20k，优秀应届 5k-7k，明确优先 FreeRTOS/RT-Thread 和蓝牙/WiFi/485/CAN/LoRa；12 月 31 日武汉博格纳招高级嵌入式，要求 STM32F743+FreeRTOS 做伺服电机、CAN（车载、工业常用总线）和汽车控制算法；1 月 1 日长征医疗 2027 届校招也要 MCU（单片机）固件、QT 上位机和医疗设备测控。"
+            },
+            {
+              "k": "③ 风口判断",
+              "v": "稳定刚需，不是最热的风口；入口岗位多，但 5k-7k 的应届价也说明竞争激烈，能独立做 RTOS 多任务、电机闭环和 CAN/485 通信的人才会明显溢价（趋势判断，依据上述岗位）。"
+            },
+            {
+              "k": "④ 对你的建议",
+              "v": "你已有嵌入式和 FPGA 基础，下一步别只停在裸机点灯：用 STM32F4/F7 做一块板，跑 FreeRTOS 多任务 + 串口/CAN 通信 + 一个无刷/步进电机闭环，再把参数和波形对上示波器；考研可看嵌入式系统、机器人控制或测控方向。"
+            }
+          ],
+          "urls": [
+            {
+              "label": "余姚英才网·弋山微电子",
+              "url": "https://hr.eyuyao.com/position/406283.html"
+            },
+            {
+              "label": "BOSS 直聘·武汉博格纳",
+              "url": "https://m.zhipin.com/job_detail/0662093612e569411Hx929q6FlFS.html"
+            },
+            {
+              "label": "BOSS 直聘·长征医疗",
+              "url": "https://m.zhipin.com/job_detail/d06938383bfabb480nN_3Nq1E1tX.html"
+            }
+          ]
+        },
+        {
+          "tag": "AI 前沿",
+          "title": "Grok 5 Beta：1.8 万亿参数，TeslaBench 考的就是嵌入式软件",
+          "text": "12 月 31 日马斯克旗下 SpaceX Super Intelligence（原 xAI）开放 Grok 5 Beta：1.8 万亿参数、100 万亿 token（模型处理文本的小单位）训练、22 万块英伟达 GPU 训 11 天，采用循环 Transformer（同一组层反复跑，用更少参数换更深推理）。最值得你关注的是 TeslaBench：用它做特斯拉汽车和 Optimus 机器人嵌入式软件的真实工程题，官方称得分 85.3%，超过 Claude Opus 5.6 的 82.7%。目前仅 Ultra 订阅用户和申请者可用，跑分是厂商自测、未经独立验证；这说明 AI 已经能啃嵌入式代码，但基础不牢也判断不了它写得对不对。",
+          "points": [],
+          "urls": [
+            {
+              "label": "SiliconANGLE",
+              "url": "https://siliconangle.com/2026/12/31/spacexsi-opens-grok-5-beta-claiming-top-results-on-spacex-and-tesla-engineering-tests/"
+            },
+            {
+              "label": "腾讯新闻",
+              "url": "https://news.qq.com/rain/a/20270101A0D8ML00"
+            }
+          ]
+        },
+        {
+          "tag": "电子芯片",
+          "title": "芯动科技 DRAM-on-Logic：把内存叠在逻辑芯片上，标称 32TB/s",
+          "text": "芯动科技在台积电 OIP 慕尼黑研讨会上展示了一款 DRAM-on-Logic（把 DRAM 内存裸片直接堆在逻辑芯片上方）处理器：标称内存带宽 32TB/s，约等于 16 组 8GT/s 的 HBM4（第四代高带宽内存，AI 芯片常用堆叠内存）堆栈。它用混合键合让内存和计算芯片垂直互连，比传统 HBM 走硅中介层更短、更省电；公司称是实际产品而非样品，但客户、用途和内存容量都没公开。Tom's Hardware 提醒 32TB/s 可能是笔误，且混合键合良率、裸片测试和散热都是量产难题；这条更适合当作先进封装趋势看，别把 32TB/s 当成已独立验证的事实。你学 FPGA/SoC 时可以顺带了解 3D 封装和 Chiplet（把大芯片拆成小芯粒再封装）。",
+          "points": [],
+          "urls": [
+            {
+              "label": "Tom's Hardware",
+              "url": "https://www.tomshardware.com/pc-components/dram/chinas-innosilicon-demos-shipping-dram-on-logic-chip-with-32-tb-s-of-bandwidth-matches-16-stacks-of-hbm4-mystery-client-and-application-kept-under-wraps"
+            },
+            {
+              "label": "新浪财经",
+              "url": "http://finance.sina.cn/tech/2026-12-31/detail-inkfyxmq0962419.d.html"
+            }
+          ]
+        },
+        {
+          "tag": "GitHub 飙升",
+          "title": "nv-uefi-unlocker：在 UEFI 阶段给 NVIDIA 显卡“开核”",
+          "text": "今天 Rust 日榜第一的 physicsdolphin/nv-uefi-unlocker 约 8.6k 星、单日涨约 1,570 星。它是 Rust 写的 UEFI（主板启动固件环境）预驱动：在 Windows/Linux 驱动加载前，解开 RTX 20/30/40 和 GTX 16 系显卡被屏蔽的 SM/TPC（GPU 里的计算单元）与半速 Tensor 路径；12 月 31 日刚把一张 TU106 版 GTX 1650 从 14 SM 开到 36 SM，CUDA 核心 +157%，相当于“GTX 变 RTX”。不用刷 VBIOS（显卡固件），断电就复原，但仍有风险，别在主力的显卡上试。对你来说，它的 UEFI 启动流程、PCIe 配置空间、固件校验和 Rust 底层代码很值得读，能帮你理解“芯片出厂不是最终状态”；不建议当主课设或简历项目。",
+          "points": [],
+          "urls": [
+            {
+              "label": "GitHub 仓库",
+              "url": "https://github.com/physicsdolphin/nv-uefi-unlocker"
+            },
+            {
+              "label": "GitHub Trending",
+              "url": "https://github.com/trending?since=daily"
+            }
+          ]
+        },
+        {
+          "tag": "硬核科学",
+          "title": "32 电极柔性神经袖套：读出膀胱信号并闭环触发排尿",
+          "text": "剑桥大学和休斯敦卫理公会团队在《Science》发表一种柔性神经“袖套”：32 个微型电极包住阴部神经，不用开脑就能区分膀胱、直肠和皮肤信号，还能判断信号是传向大脑还是来自大脑。在大鼠脊髓损伤模型里，它检测到“膀胱已满”就由控制器触发排尿，并在猪身上做了放大验证。对电子专业最有意思的是它的工程链路：柔性电极 + 多通道低噪声模拟前端 + 神经信号分类 + 闭环控制，和可穿戴/脑机接口项目高度相通；但目前只是动物实验，人体前还要过安全测试和大规模临床试验。",
+          "points": [],
+          "urls": [
+            {
+              "label": "Science 论文",
+              "url": "https://www.science.org/doi/abs/10.1126/science.aee0655"
+            },
+            {
+              "label": "剑桥大学",
+              "url": "https://www.cam.ac.uk/research/news/nerve-implant-restores-bladder-and-bowel-control-in-animals-with-spinal-injury"
+            },
+            {
+              "label": "新华网",
+              "url": "http://www.xinhuanet.com/tech/20261231/5320cd7e2a974ed29bc9beacb473a39a/c.html"
+            }
+          ]
+        }
+      ],
+      "verified": "上述 5 条分别来自 2026-12-31 至 2027-01-01 的余姚英才网、BOSS 直聘、SiliconANGLE、腾讯新闻、Tom's Hardware、新浪财经、GitHub 官方 Trending、Science 论文和剑桥大学/新华网报道，链接见各条来源。",
+      "pending": "就业风口判断、Grok 5 的厂商自测跑分、芯动 32TB/s 标称值、显卡解锁的稳定性与风险、神经袖套的人体适用性均需独立验证或临床实验，部分消息尚未完全落地。"
+    },
     {
       "date": "2026-12-31",
       "issue": 2,
