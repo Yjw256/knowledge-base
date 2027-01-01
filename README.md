@@ -32,7 +32,7 @@ pwsh -NoProfile -File android/build-apk.ps1
 | `docs/` | 网站本体（本地自托管根目录，也可作为 GitHub Pages 发布目录） |
 | `tools/local_server.py` | 本地静态服务（仅监听 `127.0.0.1:8080`） |
 | `tools/start-local-site.ps1` / `tools/stop-local-site.ps1` | 一键启动 / 停止本地服务 |
-| `tools/install-local-site.ps1` | 创建桌面快捷方式与开机自启项（可加 `-RemoveAutoStart` 取消自启） |
+| `tools/install-local-site.ps1` | 创建桌面快捷方式（不设置开机自启；`-RemoveAutoStart` 可清理历史自启项） |
 | `docs/data/` | 构建产物（自动生成，不要手改） |
 | `docs/assets/questions/` | 题目截图 |
 | `docs/files/` | 复习讲义（Word .docx 等，进 Git，可在「复习讲义」页下载原件） |
