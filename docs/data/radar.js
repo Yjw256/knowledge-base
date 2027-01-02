@@ -1,7 +1,110 @@
 /* 每日科技风向与电子就业雷达（由 tools/publish-radar.py 自动维护，请勿手改） */
 window.KB_RADAR = {
-  "updatedAt": "2027-01-01T21:21:08+08:00",
+  "updatedAt": "2027-01-02T21:21:01+08:00",
   "days": [
+    {
+      "date": "2027-01-02",
+      "issue": 4,
+      "trendTitle": "AI 服务器与算力硬件：上升风口，高薪但门槛高",
+      "trendTip": "AI 算力紧张、国产芯片替代和推理降本一起把 AI Infra 推成热岗；你学电子信息有硬件入口，但要补 Linux、PCIe 和系统调试项目经验。",
+      "items": [
+        {
+          "tag": "就业风向",
+          "title": "AI 服务器与算力硬件：高薪热招，但拼硬件+系统复合功底",
+          "text": "AI Infra（Artificial Intelligence Infrastructure，人工智能基础设施，就是让大模型训练和推理跑得稳、跑得省的软硬件系统）正变成高薪热岗，但不是纯写代码，适合电子信息背景从硬件和系统层切入。",
+          "points": [
+            {
+              "k": "① 干什么活",
+              "v": "做 AI（Artificial Intelligence，人工智能）服务器和加速卡的单板硬件，包括电源、PCIe（Peripheral Component Interconnect Express，高速扩展总线，主板接显卡、网卡、固态硬盘的通道）高速接口和散热，也要做集群部署与推理性能调优，核心技能是数模电、信号完整性、Linux（一种开源操作系统，服务器和嵌入式设备常用）、C/C++ 和 PCIe/以太网协议。"
+            },
+            {
+              "k": "② 企业重点",
+              "v": "36 氪 12 月 11 日引用脉脉报告称，2026 年 1—4 月高性能计算 Infra 岗位同比增 1064.44%、平均月薪 73,702 元；华鲲振宇 2027 届硬件开发岗明确要电源、CPU（Central Processing Unit，中央处理器）、内存、PCIe、FPGA（Field-Programmable Gate Array，现场可编程门阵列，可反复编程的数字芯片）和 Verilog（硬件描述语言，用代码描述数字电路）能力。"
+            },
+            {
+              "k": "③ 风口判断",
+              "v": "属于上升风口，依据是 AI 算力扩张和国产算力替代——财联社 12 月 31 日报道多家算力企业称国产 GPU（Graphics Processing Unit，图形处理器，这里指 AI 加速卡）商业化已从“交付一颗芯片”转向“交付整套可用算力系统”，但岗位更看重项目经验，门槛高、不是躺赢。"
+            },
+            {
+              "k": "④ 对你的建议",
+              "v": "考研主线别丢；本科阶段先把数模电、微机接口和 Verilog/FPGA 打牢，再补 Linux、PCIe/以太网基础，做个小项目（比如 FPGA 高速数据采集或 STM32 加 Linux 的板级监测），复试和简历都能用。"
+            }
+          ],
+          "urls": [
+            {
+              "label": "36氪·AI Infra 招聘报道",
+              "url": "https://www.36kr.com/p/4107566854227463"
+            },
+            {
+              "label": "科创板日报·国产算力报道",
+              "url": "http://m.toutiao.com/group/7725371840859734582/"
+            },
+            {
+              "label": "华鲲振宇 2027 届校招 JD",
+              "url": "https://job.lzu.edu.cn/html/22/article/2026/94033.html"
+            }
+          ]
+        },
+        {
+          "tag": "AI 前沿",
+          "title": "Arcee AI 开源 426B 模型 Neo-Flash-Base：层数重复跑，把深度“叠”上去",
+          "text": "1 月 1 日，Arcee AI 在 Hugging Face（开源模型社区）放出 Neo-Flash-Base 和 Neo-Lite-Base 两个基座模型。Neo-Flash-Base 总参数 426B（4260 亿），用稀疏 MoE（Mixture of Experts，混合专家模型：每次只让一部分“专家”干活，省算力），每词元单次前向激活 7.04B（70.4 亿）参数；中间 24 层重复跑 3 遍，把 48 层变成等效 96 层，支持 52 万词元的长上下文。它是没做指令微调（还没训练成聊天助手）的基座模型、原始权重约 852GB，官方用 4 张 GB300 显卡测试，个人电脑跑不动；值得学的是“重复用层换深度”的省参数思路。",
+          "points": [],
+          "urls": [
+            {
+              "label": "Hugging Face 官方模型卡",
+              "url": "https://huggingface.co/arcee-ai/Neo-Flash-Base"
+            }
+          ]
+        },
+        {
+          "tag": "电子芯片",
+          "title": "SK 海力士提前量产 8 层 HBM4E：AI 内存仍是硬约束",
+          "text": "12 月 27 日，SK 海力士宣布完成第七代 HBM4E（High Bandwidth Memory 4E，高带宽内存，给 AI 加速卡高速喂数据的内存）开发，并提前量产 8 层 32GB 版本：8 颗 32Gb 颗粒垂直堆叠，单引脚速率超过 16Gbps（Gigabits per second，每秒 160 亿比特），能效比上一代 HBM4 提升 20% 以上。注意“量产”目前主要是把量产级产品交给全球客户做验证，不等于已经装进服务器，真正大规模放量要看 2027 年 AI 加速器的上市节奏。它再次提醒：HBM 和先进封装仍是 AI 算力的紧约束，存储/封装方向值得电子专业关注。",
+          "points": [],
+          "urls": [
+            {
+              "label": "SK hynix 官方新闻室",
+              "url": "https://news.skhynix.com/en/mass-production-hbm4e/"
+            },
+            {
+              "label": "The Elec 分析报道",
+              "url": "https://www.thelec.net/news/articleView.html?idxno=16786"
+            }
+          ]
+        },
+        {
+          "tag": "GitHub 飙升",
+          "title": "llmfit：一条命令查清你的电脑能跑哪些大模型",
+          "text": "今天 GitHub 今日热榜（Trending）上的 AlexsJones/llmfit 约 4.27 万星、单日涨 385 星，主打“一条命令查清你的电脑能跑哪些大模型（LLM，Large Language Model，能聊天写代码的 AI 模型）”。它会识别处理器、内存和显卡显存（NVIDIA、Apple Silicon、AMD、Intel 都支持），按 GGUF、AWQ 等压缩格式估算内存占用和每秒词元数，推荐能跑顺的模型；带命令行、网页界面和接口，Windows/Linux/macOS 通用。你可以先估算再决定下不下几十 GB 的模型，也能读它的硬件检测代码，给嵌入式 AI 部署项目做参考。",
+          "points": [],
+          "urls": [
+            {
+              "label": "GitHub 仓库",
+              "url": "https://github.com/AlexsJones/llmfit"
+            },
+            {
+              "label": "GitHub Trending 今日榜",
+              "url": "https://github.com/trending?since=daily"
+            }
+          ]
+        },
+        {
+          "tag": "硬核科学",
+          "title": "仿生触觉传感器：5 组数据把定位误差压到 0.63 毫米",
+          "text": "1 月 1 日《Science Advances》刊登一项仿生触觉传感器研究：受蜘蛛用稀疏感受器感知整张网启发，用激光诱导石墨烯在一块弹性薄膜两面分别做压阻层（测接触位置）和摩擦电层（识别拍、滑、按等手势），再用“物理先验+双分支神经网络（一种从数据里学规律的算法）”解码。在 1963 平方毫米面积上只用 5 组数据，平均定位误差就压到 0.63 毫米，10 组降到 0.44 毫米，8 种手势识别准确率 98.79%，已贴到人形机器人脸和躯干做交互。值得电子信息同学看的是：材料、模拟电路、信号处理和端侧 AI 一起做，比单纯堆传感器阵列更省线、更省算力。",
+          "points": [],
+          "urls": [
+            {
+              "label": "Science Advances 论文",
+              "url": "https://www.science.org/doi/10.1126/sciadv.aek7884"
+            }
+          ]
+        }
+      ],
+      "verified": "上述 5 条分别来自 36氪、科创板日报和高校就业网公开 JD、Hugging Face 官方模型卡、SK 海力士官方新闻室和 The Elec、GitHub 官方热榜和仓库 README、Science Advances 论文页，日期、数字和型号均按上述页面原文；链接见各条下方。",
+      "pending": "就业风口判断和高薪是否持续属于趋势分析；Neo-Flash-Base 仍是基座模型，实际对话和微调表现待后续评测；HBM4E 当前处于客户验证阶段，真正放量取决于 2027 年 AI 加速器上市；llmfit 的跑分是估算而非你机器实测；仿生触觉传感器是论文样机成果，距离大规模商用仍需观察。"
+    },
     {
       "date": "2027-01-01",
       "issue": 3,
